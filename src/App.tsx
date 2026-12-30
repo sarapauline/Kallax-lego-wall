@@ -1,6 +1,7 @@
 import { Button, Drawer, Group, Modal, Text } from "@mantine/core";
-import { useMediaQuery } from "@mantine/hooks";
+import { useHotkeys, useMediaQuery } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
+import { produce, type Draft } from "immer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CustomSetModal } from "./components/CustomSetModal.tsx";
 import { LeftSidebar } from "./components/LeftSidebar.tsx";
@@ -47,19 +48,19 @@ function cloneState(s: PlannerState): PlannerState {
   return JSON.parse(JSON.stringify(s)) as PlannerState;
 }
 
+function isPlannerState(value: unknown): value is PlannerState {
+  const parsed = value as PlannerState | null;
+  return Boolean(
+    parsed && parsed.wall && Array.isArray(parsed.units) && Array.isArray(parsed.placedSets),
+  );
+}
+
 function loadInitialState(): PlannerState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as PlannerState;
-      if (
-        parsed &&
-        parsed.wall &&
-        Array.isArray(parsed.units) &&
-        Array.isArray(parsed.placedSets)
-      ) {
-        return parsed;
-      }
+      const parsed: unknown = JSON.parse(raw);
+      if (isPlannerState(parsed)) return parsed;
     }
   } catch {
     // Ignore storage errors and fall back to default preset
@@ -116,9 +117,10 @@ export function App() {
     }
   }, [state]);
 
-  const commit = useCallback((updater: (prev: PlannerState) => PlannerState) => {
+  // Updaters mutate an immer draft; returning a PlannerState replaces it (preset, import).
+  const commit = useCallback((updater: (draft: Draft<PlannerState>) => void | PlannerState) => {
     setState((prev) => {
-      const next = updater(prev);
+      const next = produce(prev, updater);
       setHistory((h) => [...h.slice(-29), cloneState(prev)]);
       setFuture([]);
       return next;
@@ -178,12 +180,11 @@ export function App() {
     (unitId: string) => {
       const unit = state.units.find((u) => u.id === unitId);
       const name = unit ? KALLAX_MODELS[unit.modelId].name : "Kallax unit";
-      commit((prev) => ({
-        ...prev,
-        units: prev.units.filter((u) => u.id !== unitId),
-        placedSets: prev.placedSets.filter((p) => p.target.unitId !== unitId),
-        activePresetId: null,
-      }));
+      commit((draft) => {
+        draft.units = draft.units.filter((u) => u.id !== unitId);
+        draft.placedSets = draft.placedSets.filter((p) => p.target.unitId !== unitId);
+        draft.activePresetId = null;
+      });
       setSelection({ kind: "none" });
       setInspectorOpen(false);
       setPendingDeleteUnitId(null);
@@ -216,30 +217,20 @@ export function App() {
       }
 
       const nextRotated = !unit.rotated;
-      commit((prev) => {
-        const current = prev.units.find((u) => u.id === unitId);
-        if (!current) return prev;
+      commit((draft) => {
+        const current = draft.units.find((u) => u.id === unitId);
+        if (!current) return;
         const { cubbies, placedSets } = remapUnitAfterRotation(
           current,
-          prev.placedSets,
-          (setId) => findSetById(setId, prev.customSets)?.dims.width ?? 20,
+          draft.placedSets,
+          (setId) => findSetById(setId, draft.customSets)?.dims.width ?? 20,
         );
-        return {
-          ...prev,
-          units: prev.units.map((u) =>
-            u.id === unitId
-              ? {
-                  ...u,
-                  rotated: nextRotated,
-                  xCm: result.xCm,
-                  yCm: result.yCm,
-                  cubbies,
-                }
-              : u,
-          ),
-          placedSets,
-          activePresetId: null,
-        };
+        current.rotated = nextRotated;
+        current.xCm = result.xCm;
+        current.yCm = result.yCm;
+        current.cubbies = cubbies;
+        draft.placedSets = placedSets;
+        draft.activePresetId = null;
       });
 
       setSelection((prevSel) =>
@@ -268,13 +259,14 @@ export function App() {
       const nextMountMode: MountMode = addingBase ? "underframe" : "floor";
       const nextY = addingBase ? state.wall.baseboardHeightCm + 18 : state.wall.baseboardHeightCm;
 
-      commit((prev) => ({
-        ...prev,
-        units: prev.units.map((u) =>
-          u.id === unitId ? { ...u, mountMode: nextMountMode, yCm: nextY } : u,
-        ),
-        activePresetId: null,
-      }));
+      commit((draft) => {
+        const current = draft.units.find((u) => u.id === unitId);
+        if (current) {
+          current.mountMode = nextMountMode;
+          current.yCm = nextY;
+        }
+        draft.activePresetId = null;
+      });
       notify(
         addingBase
           ? `Added underframe base (+18 cm) to ${model.name}`
@@ -287,11 +279,10 @@ export function App() {
   const handleRemovePlacedSet = useCallback(
     (setId: string) => {
       const set = findSetById(setId, state.customSets);
-      commit((prev) => ({
-        ...prev,
-        placedSets: prev.placedSets.filter((p) => p.setId !== setId),
-        activePresetId: null,
-      }));
+      commit((draft) => {
+        draft.placedSets = draft.placedSets.filter((p) => p.setId !== setId);
+        draft.activePresetId = null;
+      });
       setSelection({ kind: "none" });
       setInspectorOpen(false);
       notifyWithUndo(set ? `Removed ${set.name} to Lego tray` : "Returned set to Lego tray");
@@ -299,51 +290,35 @@ export function App() {
     [state.customSets, commit, notifyWithUndo],
   );
 
-  // Keyboard shortcuts
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const inInput =
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.tagName === "SELECT";
-      if (inInput) return;
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-      } else if (e.key === "Escape") {
+  // Keyboard shortcuts. useHotkeys ignores form fields/contentEditable by
+  // default; modifiers match exactly (alt+mod+z no longer undoes).
+  const handleRotateKey = (e: KeyboardEvent) => {
+    if (selection.kind === "unit" || selection.kind === "cubby") {
+      e.preventDefault();
+      handleRotateUnit(selection.unitId);
+    }
+  };
+  const handleDeleteKey = () => {
+    if (selection.kind === "set") handleRemovePlacedSet(selection.setId);
+    else if (selection.kind === "unit") requestDeleteUnit(selection.unitId);
+  };
+  useHotkeys([
+    ["mod+z", handleUndo],
+    ["mod+shift+z", handleRedo],
+    [
+      "escape",
+      () => {
         setSelection({ kind: "none" });
         setShowShoppingModal(false);
         setCustomSetModalMode(null);
         setPendingDeleteUnitId(null);
-      } else if (
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        e.key.toLowerCase() === "r" &&
-        (selection.kind === "unit" || selection.kind === "cubby")
-      ) {
-        e.preventDefault();
-        handleRotateUnit(selection.unitId);
-      } else if (e.key === "Delete" || e.key === "Backspace") {
-        if (selection.kind === "set") {
-          handleRemovePlacedSet(selection.setId);
-        } else if (selection.kind === "unit") {
-          requestDeleteUnit(selection.unitId);
-        }
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [
-    selection,
-    handleUndo,
-    handleRedo,
-    handleRotateUnit,
-    handleRemovePlacedSet,
-    requestDeleteUnit,
+      },
+      { preventDefault: false },
+    ],
+    ["r", handleRotateKey, { preventDefault: false }],
+    ["shift+r", handleRotateKey, { preventDefault: false }],
+    ["delete", handleDeleteKey, { preventDefault: false }],
+    ["backspace", handleDeleteKey, { preventDefault: false }],
   ]);
 
   const handleSelectPreset = (presetId: string) => {
@@ -360,17 +335,34 @@ export function App() {
       (k) => k === "nightPreview" || k === "showDimensions" || k === "showCenterGuide",
     );
     if (viewOnly) {
-      setState((prev) => ({
-        ...prev,
-        wall: { ...prev.wall, ...patch },
-      }));
+      setState((prev) =>
+        produce(prev, (draft) => {
+          Object.assign(draft.wall, patch);
+        }),
+      );
       return;
     }
-    commit((prev) => ({
-      ...prev,
-      wall: { ...prev.wall, ...patch },
-      activePresetId: patch.paintId || patch.widthCm || patch.heightCm ? null : prev.activePresetId,
-    }));
+    commit((draft) => {
+      Object.assign(draft.wall, patch);
+      if (patch.paintId || patch.widthCm || patch.heightCm) draft.activePresetId = null;
+    });
+  };
+
+  // Shared tail of add/duplicate: find a non-overlapping slot (widening
+  // the wall if needed), commit, and select the new unit.
+  const insertUnit = (unit: KallaxUnitInstance, preferredXCm?: number) => {
+    const { xCm, requiredWallWidthCm } = findOpenXForNewUnit(
+      unit,
+      state.units,
+      state.wall.widthCm,
+      preferredXCm,
+    );
+    commit((draft) => {
+      draft.wall.widthCm = Math.max(draft.wall.widthCm, requiredWallWidthCm);
+      draft.units.push({ ...unit, xCm });
+      draft.activePresetId = null;
+    });
+    setSelection({ kind: "unit", unitId: unit.id });
   };
 
   const handleAddUnit = (modelId: KallaxModelId, options?: { rotated?: boolean }) => {
@@ -388,37 +380,22 @@ export function App() {
       cubbies: {},
     };
 
-    const { xCm, requiredWallWidthCm } = findOpenXForNewUnit(
-      draft,
-      state.units,
-      state.wall.widthCm,
-    );
-    const unit: KallaxUnitInstance = { ...draft, xCm };
-
-    commit((prev) => ({
-      ...prev,
-      wall: { ...prev.wall, widthCm: Math.max(prev.wall.widthCm, requiredWallWidthCm) },
-      units: [...prev.units, unit],
-      activePresetId: null,
-    }));
-    setSelection({ kind: "unit", unitId: newId });
+    insertUnit(draft);
     notify(`Added ${model.name}${rotated ? " (horizontal)" : ""}`);
   };
 
   const handleMoveUnit = useCallback(
     (unitId: string, xCm: number, yCm: number, commitToHistory = false) => {
-      if (commitToHistory) {
-        commit((prev) => ({
-          ...prev,
-          units: prev.units.map((u) => (u.id === unitId ? { ...u, xCm, yCm } : u)),
-          activePresetId: null,
-        }));
-      } else {
-        setState((prev) => ({
-          ...prev,
-          units: prev.units.map((u) => (u.id === unitId ? { ...u, xCm, yCm } : u)),
-        }));
-      }
+      const applyMove = (draft: Draft<PlannerState>) => {
+        const current = draft.units.find((u) => u.id === unitId);
+        if (current) {
+          current.xCm = xCm;
+          current.yCm = yCm;
+        }
+        if (commitToHistory) draft.activePresetId = null;
+      };
+      if (commitToHistory) commit(applyMove);
+      else setState((prev) => produce(prev, applyMove));
     },
     [commit],
   );
@@ -427,34 +404,24 @@ export function App() {
     unitId: string,
     patch: Partial<{
       finishId: KallaxFinishId;
-      rotated: boolean;
       mountMode: MountMode;
       xCm: number;
       yCm: number;
     }>,
   ) => {
-    if (patch.rotated !== undefined) {
-      handleRotateUnit(unitId);
-      return;
-    }
-    commit((prev) => ({
-      ...prev,
-      units: prev.units.map((u) => {
-        if (u.id !== unitId) return u;
-        const next = { ...u, ...patch };
+    commit((draft) => {
+      const current = draft.units.find((u) => u.id === unitId);
+      if (current) {
+        const originalXCm = current.xCm;
+        Object.assign(current, patch);
         if (patch.xCm !== undefined) {
-          const others = prev.units.filter((o) => o.id !== unitId);
-          const resolved = findNearestNonOverlappingX(next, others, prev.wall.widthCm);
-          if (resolved) {
-            next.xCm = resolved.xCm;
-          } else {
-            next.xCm = u.xCm;
-          }
+          const others = draft.units.filter((o) => o.id !== unitId);
+          const resolved = findNearestNonOverlappingX(current, others, draft.wall.widthCm);
+          current.xCm = resolved ? resolved.xCm : originalXCm;
         }
-        return next;
-      }),
-      activePresetId: null,
-    }));
+      }
+      draft.activePresetId = null;
+    });
   };
 
   const handleDuplicateUnit = (unitId: string) => {
@@ -466,42 +433,24 @@ export function App() {
       ...JSON.parse(JSON.stringify(src)),
       id: newId,
     };
-    const { xCm, requiredWallWidthCm } = findOpenXForNewUnit(
-      draft,
-      state.units,
-      state.wall.widthCm,
-      src.xCm + dims.widthCm + 2,
-    );
-    const clone: KallaxUnitInstance = { ...draft, xCm };
-    commit((prev) => ({
-      ...prev,
-      wall: { ...prev.wall, widthCm: Math.max(prev.wall.widthCm, requiredWallWidthCm) },
-      units: [...prev.units, clone],
-      activePresetId: null,
-    }));
-    setSelection({ kind: "unit", unitId: newId });
+    insertUnit(draft, src.xCm + dims.widthCm + 2);
     notify(`Duplicated ${KALLAX_MODELS[src.modelId].name}`);
   };
 
   const handleToggleUnitLeds = (unitId: string, ledOn: boolean) => {
-    commit((prev) => ({
-      ...prev,
-      units: prev.units.map((u) => {
-        if (u.id !== unitId) return u;
-        const { cols, rows } = getUnitGrid(u);
-        const cubbies = { ...u.cubbies };
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < cols; c++) {
-            const key = cubbyKey(r, c);
-            const cur = getCubbyState(u, r, c);
-            if (CUBBY_INSERTS[cur.insert].allowsDisplay) {
-              cubbies[key] = { ...cur, ledOn };
-            }
+    commit((draft) => {
+      const current = draft.units.find((u) => u.id === unitId);
+      if (!current) return;
+      const { cols, rows } = getUnitGrid(current);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cur = getCubbyState(current, r, c);
+          if (CUBBY_INSERTS[cur.insert].allowsDisplay) {
+            current.cubbies[cubbyKey(r, c)] = { ...cur, ledOn };
           }
         }
-        return { ...u, cubbies };
-      }),
-    }));
+      }
+    });
   };
 
   const handleUpdateCubby = (
@@ -510,41 +459,29 @@ export function App() {
     col: number,
     patch: Partial<{ insert: CubbyInsertType; ledOn: boolean }>,
   ) => {
-    commit((prev) => ({
-      ...prev,
-      units: prev.units.map((u) => {
-        if (u.id !== unitId) return u;
-        const key = cubbyKey(row, col);
-        const cur = getCubbyState(u, row, col);
-        return {
-          ...u,
-          cubbies: {
-            ...u.cubbies,
-            [key]: { ...cur, ...patch },
-          },
-        };
-      }),
-      activePresetId: null,
-    }));
+    commit((draft) => {
+      const current = draft.units.find((u) => u.id === unitId);
+      if (current) {
+        current.cubbies[cubbyKey(row, col)] = { ...getCubbyState(current, row, col), ...patch };
+      }
+      draft.activePresetId = null;
+    });
   };
 
   const handlePlaceSet = (setId: string, target: PlacedTarget) => {
-    commit((prev) => {
-      const existing = prev.placedSets.find((p) => p.setId === setId);
-      const rest = prev.placedSets.filter((p) => p.setId !== setId);
-      const nextPlaced = {
-        setId,
-        target,
-        sideways: existing?.sideways,
-        useAltOrientation: existing?.useAltOrientation,
-      };
-      return {
-        ...prev,
-        placedSets: [...rest, nextPlaced],
-        activePresetId: null,
-      };
+    commit((draft) => {
+      const existing = draft.placedSets.find((p) => p.setId === setId);
+      const sideways = existing?.sideways;
+      const useAltOrientation = existing?.useAltOrientation;
+      draft.placedSets = draft.placedSets.filter((p) => p.setId !== setId);
+      draft.placedSets.push({ setId, target, sideways, useAltOrientation });
+      draft.activePresetId = null;
     });
   };
+
+  /** Offset that centers a set on a unit top; negative when the set is wider. */
+  const centeredTopOffset = (unit: KallaxUnitInstance, set: LegoSet) =>
+    Number(((getUnitDimensions(unit).widthCm - set.dims.width) / 2).toFixed(1));
 
   /** Clicking an unplaced set in the left tray finds the cleanest open cubby or top shelf */
   const handleQuickPlaceSet = (setId: string) => {
@@ -558,8 +495,7 @@ export function App() {
       const widest = [...state.units].sort(
         (a, b) => getUnitDimensions(b).widthCm - getUnitDimensions(a).widthCm,
       )[0];
-      const dims = getUnitDimensions(widest);
-      const offsetXCm = Number(((dims.widthCm - set.dims.width) / 2).toFixed(1));
+      const offsetXCm = centeredTopOffset(widest, set);
       handlePlaceSet(setId, { kind: "top", unitId: widest.id, offsetXCm });
       setSelection({ kind: "set", setId });
       notify(`Placed ${set.name} on top of ${KALLAX_MODELS[widest.modelId].name}`);
@@ -579,7 +515,7 @@ export function App() {
             : ["full"];
           for (const tier of tiers) {
             if (isCubbySlotOccupied(state.placedSets, unit.id, r, c, tier)) continue;
-            const fit = evaluateSetInCubby(set, unit, r, c, tier);
+            const fit = evaluateSetInCubby(set, unit, r, c);
             if (fit.fits) {
               handlePlaceSet(setId, { kind: "cubby", unitId: unit.id, row: r, col: c, tier });
               setSelection({ kind: "set", setId });
@@ -593,11 +529,10 @@ export function App() {
 
     // Fallback to top of widest unit
     const widest = state.units[0];
-    const dims = getUnitDimensions(widest);
     handlePlaceSet(setId, {
       kind: "top",
       unitId: widest.id,
-      offsetXCm: Number(((dims.widthCm - set.dims.width) / 2).toFixed(1)),
+      offsetXCm: centeredTopOffset(widest, set),
     });
     setSelection({ kind: "set", setId });
     notify(`All cubbies full — placed ${set.name} on top`);
@@ -607,23 +542,17 @@ export function App() {
     setId: string,
     patch: Partial<{ sideways: boolean; useAltOrientation: boolean; offsetXCm: number }>,
   ) => {
-    commit((prev) => ({
-      ...prev,
-      placedSets: prev.placedSets.map((p) => {
-        if (p.setId !== setId) return p;
-        const nextTarget =
-          p.target.kind === "top" && patch.offsetXCm !== undefined
-            ? { ...p.target, offsetXCm: patch.offsetXCm }
-            : p.target;
-        return {
-          ...p,
-          sideways: patch.sideways ?? p.sideways,
-          useAltOrientation: patch.useAltOrientation ?? p.useAltOrientation,
-          target: nextTarget,
-        };
-      }),
-      activePresetId: null,
-    }));
+    commit((draft) => {
+      const placed = draft.placedSets.find((p) => p.setId === setId);
+      if (placed) {
+        placed.sideways = patch.sideways ?? placed.sideways;
+        placed.useAltOrientation = patch.useAltOrientation ?? placed.useAltOrientation;
+        if (placed.target.kind === "top" && patch.offsetXCm !== undefined) {
+          placed.target.offsetXCm = patch.offsetXCm;
+        }
+      }
+      draft.activePresetId = null;
+    });
   };
 
   const handleMoveSetToTop = (setId: string) => {
@@ -632,11 +561,10 @@ export function App() {
     if (!placed || !set) return;
     const unit = state.units.find((u) => u.id === placed.target.unitId) ?? state.units[0];
     if (!unit) return;
-    const dims = getUnitDimensions(unit);
     handlePlaceSet(setId, {
       kind: "top",
       unitId: unit.id,
-      offsetXCm: Number(Math.max(0, (dims.widthCm - set.dims.width) / 2).toFixed(1)),
+      offsetXCm: centeredTopOffset(unit, set),
     });
     notify(`Moved ${set.name} to top shelf`);
   };
@@ -654,20 +582,18 @@ export function App() {
             "vader-helmet-75304",
           ];
     const arranged = autoArrangeSets(state, targetIds);
-    commit((prev) => ({
-      ...prev,
-      placedSets: arranged,
-      activePresetId: null,
-    }));
+    commit((draft) => {
+      draft.placedSets = arranged;
+      draft.activePresetId = null;
+    });
     setSelection({ kind: "none" });
     notify(`Auto-arranged ${arranged.length} sets for balance & fit`);
   };
 
   const handleAddCustomSets = (sets: LegoSet[]) => {
-    commit((prev) => ({
-      ...prev,
-      customSets: [...prev.customSets, ...sets],
-    }));
+    commit((draft) => {
+      draft.customSets.push(...sets);
+    });
     notify(`Added ${sets.length} custom set${sets.length === 1 ? "" : "s"} to catalog`);
   };
 
@@ -686,13 +612,8 @@ export function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as PlannerState;
-        if (
-          parsed &&
-          parsed.wall &&
-          Array.isArray(parsed.units) &&
-          Array.isArray(parsed.placedSets)
-        ) {
+        const parsed: unknown = JSON.parse(String(reader.result));
+        if (isPlannerState(parsed)) {
           commit(() => parsed);
           setSelection({ kind: "none" });
           notify(`Imported "${parsed.name}"`);
@@ -724,7 +645,9 @@ export function App() {
         setCatalogOpen(false);
       }}
       onChangePreferredFinish={(finishId) =>
-        commit((prev) => ({ ...prev, preferredFinish: finishId }))
+        commit((draft) => {
+          draft.preferredFinish = finishId;
+        })
       }
       onUpdateWall={handleUpdateWall}
       onOpenCustomSet={(mode) => setCustomSetModalMode(mode)}

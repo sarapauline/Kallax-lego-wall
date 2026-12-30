@@ -1,4 +1,5 @@
 import { ActionIcon, Badge, Button, Group, Paper, Text, Tooltip } from "@mantine/core";
+import { useElementSize } from "@mantine/hooks";
 import {
   ArrowUpToLine,
   Check,
@@ -19,7 +20,7 @@ import {
   getCubbyLocalRect,
   getCubbyState,
   getUnitDimensions,
-  getUnitFinish,
+  KALLAX_FINISHES,
   getUnitGrid,
   getUnitTopYCm,
 } from "../data/kallax.ts";
@@ -133,10 +134,16 @@ export function WallCanvas({
   onRemovePlacedSet,
   onOpenInspector,
 }: WallCanvasProps) {
-  const viewportRef = useRef<HTMLDivElement | null>(null);
+  // content-box excludes the viewport padding (68px across, 82px down), so the
+  // -8/-4 in the auto-fit scale keep the old clientWidth-76/clientHeight-86 fit.
+  const {
+    ref: viewportRef,
+    width: viewportWidth,
+    height: viewportHeight,
+  } = useElementSize<HTMLDivElement>({ box: "content-box" });
   const svgRef = useRef<SVGSVGElement | null>(null);
   const justDraggedRef = useRef(false);
-  const [pxPerCm, setPxPerCm] = useState(2.2);
+  const [manualPxPerCm, setManualPxPerCm] = useState(2.2);
   const [autoFit, setAutoFit] = useState(true);
   const [unitDrag, setUnitDrag] = useState<ActiveUnitDrag | null>(null);
   const [hoverTarget, setHoverTarget] = useState<HoverTarget | null>(null);
@@ -149,21 +156,18 @@ export function WallCanvas({
   const night = state.wall.nightPreview;
   const ledTone = LED_COLORS[state.wall.ledWarmth];
 
-  // Auto-scale wall cleanly into the viewport
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el || !autoFit) return;
-    const recalc = () => {
-      const availW = Math.max(320, el.clientWidth - 76);
-      const availH = Math.max(240, el.clientHeight - 86);
-      const fitScale = Math.min(availW / state.wall.widthCm, availH / state.wall.heightCm);
-      setPxPerCm(Math.max(1.1, Math.min(3.4, fitScale)));
-    };
-    recalc();
-    const ro = new ResizeObserver(recalc);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [autoFit, state.wall.widthCm, state.wall.heightCm]);
+  // Auto-scale wall into the viewport; zoom buttons switch to manual scale.
+  const fitScale = Math.max(
+    1.1,
+    Math.min(
+      3.4,
+      Math.min(
+        Math.max(320, viewportWidth - 8) / state.wall.widthCm,
+        Math.max(240, viewportHeight - 4) / state.wall.heightCm,
+      ),
+    ),
+  );
+  const pxPerCm = autoFit && viewportWidth > 0 ? fitScale : manualPxPerCm;
 
   const svgWidth = Math.round(state.wall.widthCm * pxPerCm);
   const svgHeight = Math.round(state.wall.heightCm * pxPerCm);
@@ -401,7 +405,7 @@ export function WallCanvas({
                   ? "top"
                   : "bottom"
                 : "full";
-              const fit = evaluateSetInCubby(set, unit, r, c, tier);
+              const fit = evaluateSetInCubby(set, unit, r, c);
               return {
                 target: { kind: "cubby", unitId: unit.id, row: r, col: c, tier },
                 severity: fit.severity,
@@ -483,7 +487,6 @@ export function WallCanvas({
 
     let x = 0;
     let y = 0;
-    let clipRect: { x: number; y: number; w: number; h: number } | null = null;
 
     if (placed.target.kind === "top") {
       x = unit.xCm + placed.target.offsetXCm;
@@ -527,8 +530,6 @@ export function WallCanvas({
           </g>
         );
       }
-
-      clipRect = { x: cubbyX - 3, y: cubbyY - 3, w: rect.width + 6, h: rect.height + 6 };
 
       if (insertSpec.splitsHorizontally) {
         const halfH = (rect.height - KALLAX_CONSTANTS.GLASS_SHELF_THICKNESS) / 2;
@@ -589,7 +590,7 @@ export function WallCanvas({
           y={y}
           width={drawW}
           height={drawH}
-          style={{ overflow: clipRect ? "visible" : "visible", pointerEvents: "none" }}
+          style={{ overflow: "visible", pointerEvents: "none" }}
         >
           <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-end" }}>
             <LegoArtwork
@@ -883,7 +884,7 @@ export function WallCanvas({
             {state.units.map((unit) => {
               const dims = getUnitDimensions(unit);
               const { cols, rows } = getUnitGrid(unit);
-              const finish = getUnitFinish(unit.finishId);
+              const finish = KALLAX_FINISHES[unit.finishId];
               const model = KALLAX_MODELS[unit.modelId];
               const topY = getUnitTopYCm(unit);
               const svgTop = yFromFloor(topY);
@@ -1383,9 +1384,36 @@ export function WallCanvas({
         </div>
       </div>
 
-      {/* Contextual Floating Action Bar (S3 + S2 Done deselect) */}
+      {/* Contextual floating action bar for the current selection */}
       {(() => {
         if (selection.kind === "none") return null;
+
+        // Shared tail of both context bars: inspector shortcut + Done.
+        const contextBarTail = (
+          <>
+            {onOpenInspector && (
+              <Tooltip label="Open inspector">
+                <ActionIcon
+                  size="sm"
+                  variant="default"
+                  aria-label="Open inspector"
+                  onClick={onOpenInspector}
+                >
+                  <SlidersHorizontal size={13} />
+                </ActionIcon>
+              </Tooltip>
+            )}
+            <Button
+              size="compact-xs"
+              variant="filled"
+              color="dark"
+              leftSection={<Check size={12} />}
+              onClick={() => onSelect({ kind: "none" })}
+            >
+              Done
+            </Button>
+          </>
+        );
 
         if (selection.kind === "set") {
           const placed = state.placedSets.find((p) => p.setId === selection.setId);
@@ -1441,27 +1469,7 @@ export function WallCanvas({
                 >
                   Remove set
                 </Button>
-                {onOpenInspector && (
-                  <Tooltip label="Open inspector">
-                    <ActionIcon
-                      size="sm"
-                      variant="default"
-                      aria-label="Open inspector"
-                      onClick={onOpenInspector}
-                    >
-                      <SlidersHorizontal size={13} />
-                    </ActionIcon>
-                  </Tooltip>
-                )}
-                <Button
-                  size="compact-xs"
-                  variant="filled"
-                  color="dark"
-                  leftSection={<Check size={12} />}
-                  onClick={() => onSelect({ kind: "none" })}
-                >
-                  Done
-                </Button>
+                {contextBarTail}
               </Group>
             </Paper>
           );
@@ -1542,28 +1550,7 @@ export function WallCanvas({
                 Delete unit
               </Button>
 
-              {onOpenInspector && (
-                <Tooltip label="Open inspector">
-                  <ActionIcon
-                    size="sm"
-                    variant="default"
-                    aria-label="Open inspector"
-                    onClick={onOpenInspector}
-                  >
-                    <SlidersHorizontal size={13} />
-                  </ActionIcon>
-                </Tooltip>
-              )}
-
-              <Button
-                size="compact-xs"
-                variant="filled"
-                color="dark"
-                leftSection={<Check size={12} />}
-                onClick={() => onSelect({ kind: "none" })}
-              >
-                Done
-              </Button>
+              {contextBarTail}
             </Group>
           </Paper>
         );
@@ -1583,7 +1570,7 @@ export function WallCanvas({
             type="button"
             onClick={() => {
               setAutoFit(false);
-              setPxPerCm((p) => Math.max(0.8, Number((p - 0.25).toFixed(2))));
+              setManualPxPerCm(Math.max(0.8, Number((pxPerCm - 0.25).toFixed(2))));
             }}
             aria-label="Zoom out"
             title="Zoom out"
@@ -1597,7 +1584,7 @@ export function WallCanvas({
             type="button"
             onClick={() => {
               setAutoFit(false);
-              setPxPerCm((p) => Math.min(4.0, Number((p + 0.25).toFixed(2))));
+              setManualPxPerCm(Math.min(4.0, Number((pxPerCm + 0.25).toFixed(2))));
             }}
             aria-label="Zoom in"
             title="Zoom in"

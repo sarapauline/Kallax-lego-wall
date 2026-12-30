@@ -1,3 +1,4 @@
+import Papa from "papaparse";
 import {
   CUBBY_INSERTS,
   KALLAX_FINISHES,
@@ -22,7 +23,6 @@ export interface ShoppingLineItem {
   name: string;
   detail: string;
   quantity: number;
-  unitPriceUsd: number;
   totalPriceUsd: number;
 }
 
@@ -33,13 +33,11 @@ export interface PlacementRow {
   location: string;
   fitLabel: string;
   severity: FitSeverity;
-  notes: string;
 }
 
 export interface ShoppingListSummary {
   items: ShoppingLineItem[];
   totalEstimateUsd: number;
-  totalLedCubbies: number;
   anchorBracketsNeeded: number;
   placements: PlacementRow[];
 }
@@ -93,7 +91,6 @@ export function buildShoppingList(state: PlannerState): ShoppingListSummary {
       name: `${model.name} (${finish.shortName})`,
       detail: `${model.articleHint} · ${finish.name}`,
       quantity: qty,
-      unitPriceUsd: model.priceEstimateUsd,
       totalPriceUsd: Number((model.priceEstimateUsd * qty).toFixed(2)),
     });
   }
@@ -106,7 +103,6 @@ export function buildShoppingList(state: PlannerState): ShoppingListSummary {
       name: spec.name,
       detail: spec.description,
       quantity: qty,
-      unitPriceUsd: spec.priceEstimateUsd,
       totalPriceUsd: Number((spec.priceEstimateUsd * qty).toFixed(2)),
     });
   }
@@ -118,7 +114,6 @@ export function buildShoppingList(state: PlannerState): ShoppingListSummary {
       name: "KALLAX Metal Underframe",
       detail: "Raises unit +18 cm off floor for a lighter credenza silhouette",
       quantity: underframeCount,
-      unitPriceUsd: 35,
       totalPriceUsd: underframeCount * 35,
     });
   }
@@ -133,7 +128,6 @@ export function buildShoppingList(state: PlannerState): ShoppingListSummary {
         totalLedCubbies === 1 ? "cubby" : "cubbies"
       } with diffuser channels`,
       quantity: kits,
-      unitPriceUsd: 32,
       totalPriceUsd: kits * 32,
     });
   }
@@ -145,7 +139,6 @@ export function buildShoppingList(state: PlannerState): ShoppingListSummary {
       name: "Anti-Tip Wall Anchors / Screws",
       detail: "IKEA includes L-brackets; match screws to wood studs or heavy drywall toggles",
       quantity: anchorBracketsNeeded,
-      unitPriceUsd: 0,
       totalPriceUsd: 0,
     });
   }
@@ -178,7 +171,6 @@ export function buildShoppingList(state: PlannerState): ShoppingListSummary {
         location,
         fitLabel: fit.label,
         severity: fit.severity,
-        notes: fit.detail,
       };
     })
     .filter((row): row is PlacementRow => row !== null);
@@ -186,7 +178,6 @@ export function buildShoppingList(state: PlannerState): ShoppingListSummary {
   return {
     items,
     totalEstimateUsd,
-    totalLedCubbies,
     anchorBracketsNeeded,
     placements,
   };
@@ -233,34 +224,16 @@ export function exportShoppingListMarkdown(state: PlannerState): string {
  * Supports headers like: Set Number,Name,Quantity,Theme,Parts,Width,Depth,Height
  */
 export function parseLegoCsv(csvText: string): LegoSet[] {
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length < 2) return [];
+  // PapaParse tokenizes (quoted newlines, "" escapes, BOM, ;/tab delimiters); array
+  // mode keeps the index-based header matching below, duplicate headers included.
+  const { data: rows } = Papa.parse<string[]>(csvText, { skipEmptyLines: "greedy" });
+  if (rows.length < 2) return [];
 
-  const splitCsvLine = (line: string): string[] => {
-    const out: string[] = [];
-    let current = "";
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        inQuotes = !inQuotes;
-      } else if (ch === "," && !inQuotes) {
-        out.push(current.trim());
-        current = "";
-      } else {
-        current += ch;
-      }
-    }
-    out.push(current.trim());
-    return out;
-  };
-
-  const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const headers = rows[0].map((h) => h.trim().toLowerCase());
+  // Candidate order is priority order: "name" must beat the "set" in "Set Number",
+  // which the old header-first scan matched first (imported sets were named by number).
   const findCol = (candidates: string[]) =>
-    headers.findIndex((h) => candidates.some((c) => h.includes(c)));
+    candidates.map((c) => headers.findIndex((h) => h.includes(c))).find((i) => i >= 0) ?? -1;
 
   const numIdx = findCol(["set num", "set_num", "set number", "number", "id"]);
   const nameIdx = findCol(["name", "title", "set"]);
@@ -270,9 +243,9 @@ export function parseLegoCsv(csvText: string): LegoSet[] {
   const hIdx = findCol(["height", "h_cm"]);
 
   const results: LegoSet[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = splitCsvLine(lines[i]);
-    const rawNum = numIdx >= 0 ? cols[numIdx] : `CSV-${i}`;
+  for (let i = 1; i < rows.length; i++) {
+    const cols = rows[i].map((c) => c.trim());
+    const rawNum = (numIdx >= 0 ? cols[numIdx] : undefined) || `CSV-${i}`;
     const rawName = nameIdx >= 0 ? cols[nameIdx] : rawNum;
     if (!rawName) continue;
 
@@ -312,7 +285,6 @@ export function parseLegoCsv(csvText: string): LegoSet[] {
         wIdx < 0
           ? "Estimated size from CSV piece count—edit dimensions if exact fit matters."
           : "Imported from CSV.",
-      isCustom: true,
     });
   }
 

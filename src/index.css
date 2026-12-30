@@ -2,30 +2,18 @@
    sliders, switches, badges, tables, alerts and notifications are Mantine
    components themed in src/theme.ts. */
 :root {
-  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-
   /* Architectural warm Scandinavian palette */
   --bg-app: #f3efe8;
-  --bg-surface: #fcfaf7;
   --bg-panel: #ffffff;
   --bg-subtle: #eee8de;
   --border-hairline: #e2dad0;
   --border-strong: #cbc0b2;
-  --ink-primary: #211d18;
   --ink-secondary: #5c5349;
   --ink-muted: #827668;
   --ink-inverse: #faf7f2;
-  --accent: #b85838;
   --accent-soft: #f5e6df;
-  --status-perfect: #346c4c;
-  --status-tight: #9c6a17;
-  --status-overhang: #b25d1d;
-  --status-error: #a6342c;
   --shadow-sm: 0 1px 2px rgba(33, 29, 24, 0.05);
   --shadow-md: 0 6px 20px rgba(33, 29, 24, 0.08);
-  --radius-sm: 6px;
-  --radius-md: 10px;
   --radius-pill: 999px;
   --topbar-h: 58px;
   --left-w: 296px;
@@ -41,7 +29,7 @@ body,
   width: 100%;
   overflow: hidden;
   background: var(--bg-app);
-  color: var(--ink-primary);
+  color: var(--mantine-color-black);
   font-size: 13px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
@@ -87,7 +75,7 @@ body,
 }
 
 .brand-name {
-  font-family: var(--font-display);
+  font-family: var(--mantine-font-family-headings);
   font-weight: 700;
   font-size: 14px;
   letter-spacing: -0.02em;
@@ -125,7 +113,7 @@ body,
 .inspector-head {
   padding: 13px 14px 10px;
   border-bottom: 1px solid var(--border-hairline);
-  background: var(--bg-surface);
+  background: var(--mantine-color-white);
 }
 
 /* Catalog Set Cards */
@@ -135,7 +123,7 @@ body,
   align-items: center;
   gap: 9px;
   padding: 7px 9px;
-  border-radius: var(--radius-md);
+  border-radius: var(--mantine-radius-md);
   border: 1px solid var(--border-hairline);
   background: var(--bg-panel);
   cursor: grab;
@@ -155,12 +143,12 @@ body,
 }
 
 .set-card.is-placed {
-  background: var(--bg-surface);
+  background: var(--mantine-color-white);
   opacity: 0.78;
 }
 
 .set-card.is-selected {
-  border-color: var(--accent);
+  border-color: var(--mantine-color-brick-6);
   background: var(--accent-soft);
   opacity: 1;
 }
@@ -190,7 +178,7 @@ body,
   align-items: flex-start;
   gap: 6px;
   padding: 10px;
-  border-radius: var(--radius-md);
+  border-radius: var(--mantine-radius-md);
   border: 1px solid var(--border-hairline);
   background: var(--bg-panel);
   text-align: left;
@@ -200,7 +188,7 @@ body,
 }
 
 .unit-card:hover {
-  border-color: var(--accent);
+  border-color: var(--mantine-color-brick-6);
   box-shadow: var(--shadow-sm);
 }
 
@@ -210,13 +198,6 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.tip-card {
-  padding: 9px 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-hairline);
-  background: var(--bg-surface);
 }
 
 /* Main Canvas Workspace */
@@ -326,7 +307,7 @@ body,
 }
 
 .mono {
-  font-family: var(--font-mono);
+  font-family: var(--mantine-font-family-monospace);
 }
 
 .legend-dot {
@@ -344,7 +325,7 @@ body,
   transform: translateX(-50%);
   padding: 6px 14px;
   border-radius: var(--radius-pill);
-  background: var(--ink-primary);
+  background: var(--mantine-color-black);
   color: var(--ink-inverse);
   font-size: 12px;
   font-weight: 500;
@@ -356,8 +337,8 @@ body,
 /* Shopping summary + cubby set rows */
 .summary-stat {
   padding: 11px 13px;
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-white);
   border: 1px solid var(--border-hairline);
 }
 
@@ -368,9 +349,9 @@ body,
   gap: 8px;
   width: 100%;
   padding: 7px 9px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--mantine-radius-sm);
   border: 1px solid var(--border-hairline);
-  background: var(--bg-surface);
+  background: var(--mantine-color-white);
   text-align: left;
 }
 
@@ -382,17 +363,17 @@ body,
 }
 
 .fit-dot.perfect {
-  background: var(--status-perfect);
+  background: var(--mantine-color-green-6);
 }
 .fit-dot.tight {
-  background: var(--status-tight);
+  background: var(--mantine-color-yellow-6);
 }
 .fit-dot.overhang {
-  background: var(--status-overhang);
+  background: var(--mantine-color-orange-6);
 }
 .fit-dot.too-large,
 .fit-dot.blocked {
-  background: var(--status-error);
+  background: var(--mantine-color-red-6);
 }
 
 .hide-sm {

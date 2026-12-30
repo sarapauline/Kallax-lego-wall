@@ -70,7 +70,6 @@ export interface KallaxModelSpec {
   canUseUnderframe: boolean;
   canWallMount: boolean;
   priceEstimateUsd: number;
-  weightKg: number;
   maxLoadPerCubbyKg: number;
   maxTopLoadKg: number;
   recommendedNotes: string;
@@ -85,7 +84,6 @@ export interface KallaxFinishSpec {
   innerColor: string;
   backShadow: string;
   grainOpacity: number;
-  textColor: string;
 }
 
 export interface CubbyInsertSpec {
@@ -141,7 +139,6 @@ export interface LegoSet {
   altDims?: DimensionsCm;
   altLabel?: string;
   notes?: string;
-  isCustom?: boolean;
 }
 
 export type PlacedTarget =
@@ -187,7 +184,6 @@ export interface WallPaintSpec {
   surfaceNight: string;
   baseboard: string;
   floor: string;
-  gridLine: string;
   textMuted: string;
 }
 
@@ -207,7 +203,6 @@ export interface FitResult {
   severity: FitSeverity;
   fits: boolean;
   effectiveDims: DimensionsCm;
-  availableDims: DimensionsCm;
   clearanceW: number;
   clearanceH: number;
   clearanceD: number;
@@ -241,14 +236,11 @@ export interface WallScoreBreakdown {
     tight: number;
     overhang: number;
     tooLarge: number;
-    unplaced: number;
   };
 }
 
 export interface PresetLayout {
   id: string;
   name: string;
-  subtitle: string;
-  description: string;
   state: PlannerState;
 }

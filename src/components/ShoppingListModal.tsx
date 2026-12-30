@@ -10,8 +10,10 @@ import {
   Table,
   Text,
 } from "@mantine/core";
+import { useClipboard } from "@mantine/hooks";
 import { Check, Copy, Download, ShieldAlert } from "lucide-react";
-import { useState } from "react";
+import { useEffect } from "react";
+import { FIT_BADGE_COLORS } from "../engine/fit.ts";
 import { buildShoppingList, exportShoppingListMarkdown } from "../engine/shoppingList.ts";
 import { formatLength } from "../engine/units.ts";
 import type { MeasurementUnit, PlannerState } from "../types/planner.ts";
@@ -29,19 +31,17 @@ export function ShoppingListModal({
   onClose,
   onNotify,
 }: ShoppingListModalProps) {
-  const [copied, setCopied] = useState(false);
+  const { copy, copied, error, reset } = useClipboard({ timeout: 1800 });
   const summary = buildShoppingList(state);
 
-  const handleCopyMarkdown = async () => {
-    const md = exportShoppingListMarkdown(state);
-    try {
-      await navigator.clipboard.writeText(md);
-      setCopied(true);
-      onNotify("Copied shopping list as Markdown");
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      onNotify("Clipboard unavailable — use Download Markdown");
-    }
+  useEffect(() => {
+    if (copied) onNotify("Copied shopping list as Markdown");
+    else if (error) onNotify("Clipboard unavailable — use Download Markdown");
+  }, [copied, error, onNotify]);
+
+  const handleCopyMarkdown = () => {
+    reset();
+    copy(exportShoppingListMarkdown(state));
   };
 
   const handleDownloadMd = () => {
@@ -196,16 +196,7 @@ export function ShoppingListModal({
                           </Text>
                         </Table.Td>
                         <Table.Td>
-                          <Badge
-                            size="xs"
-                            color={
-                              p.severity === "perfect"
-                                ? "green"
-                                : p.severity === "too-large" || p.severity === "blocked"
-                                  ? "red"
-                                  : "yellow"
-                            }
-                          >
+                          <Badge size="xs" color={FIT_BADGE_COLORS[p.severity]}>
                             {p.fitLabel}
                           </Badge>
                         </Table.Td>

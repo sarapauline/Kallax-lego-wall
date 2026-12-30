@@ -6,10 +6,6 @@ export function cmToIn(cm: number): number {
   return cm / CM_PER_INCH;
 }
 
-export function inToCm(inches: number): number {
-  return inches * CM_PER_INCH;
-}
-
 export function formatLength(cm: number, unit: MeasurementUnit, decimals?: number): string {
   if (unit === "in") {
     const val = cmToIn(cm);

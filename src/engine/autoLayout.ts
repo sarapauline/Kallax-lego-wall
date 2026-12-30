@@ -33,14 +33,7 @@ export function autoArrangeSets(state: PlannerState, setIds: string[]): PlacedSe
   if (state.units.length === 0 || sets.length === 0) return [];
 
   // Deduplicate keeping order
-  const uniqueSets: LegoSet[] = [];
-  const seen = new Set<string>();
-  for (const s of sets) {
-    if (!seen.has(s.id)) {
-      seen.add(s.id);
-      uniqueSets.push(s);
-    }
-  }
+  const uniqueSets = [...new Map(sets.map((s) => [s.id, s])).values()];
 
   // Sort sets so top-only heroes go first (widest first), then theme-clustered cubby sets
   const heroSets = uniqueSets
@@ -143,35 +136,21 @@ export function autoArrangeSets(state: PlannerState, setIds: string[]): PlacedSe
         if (!spec.allowsDisplay) continue;
         const worldX = unit.xCm + (c + 0.5) * (dims.widthCm / cols);
         const worldY = unit.yCm + dims.frameHeightCm - (r + 0.5) * (dims.frameHeightCm / rows);
+        const slot = (tier: CubbySlotCandidate["tier"], dy: number) =>
+          slots.push({
+            unitId: unit.id,
+            row: r,
+            col: c,
+            tier,
+            worldX,
+            worldY: worldY + dy,
+            splitsHorizontally: spec.splitsHorizontally,
+          });
         if (spec.splitsHorizontally) {
-          slots.push({
-            unitId: unit.id,
-            row: r,
-            col: c,
-            tier: "top",
-            worldX,
-            worldY: worldY + 8,
-            splitsHorizontally: true,
-          });
-          slots.push({
-            unitId: unit.id,
-            row: r,
-            col: c,
-            tier: "bottom",
-            worldX,
-            worldY: worldY - 8,
-            splitsHorizontally: true,
-          });
+          slot("top", 8);
+          slot("bottom", -8);
         } else {
-          slots.push({
-            unitId: unit.id,
-            row: r,
-            col: c,
-            tier: "full",
-            worldX,
-            worldY,
-            splitsHorizontally: false,
-          });
+          slot("full", 0);
         }
       }
     }
@@ -199,7 +178,7 @@ export function autoArrangeSets(state: PlannerState, setIds: string[]): PlacedSe
       if (!unit) continue;
 
       for (const sideways of set.canTurnSideways ? [false, true] : [false]) {
-        const fit = evaluateSetInCubby(set, unit, slot.row, slot.col, slot.tier, { sideways });
+        const fit = evaluateSetInCubby(set, unit, slot.row, slot.col, { sideways });
         if (!fit.fits || fit.severity === "too-large" || fit.severity === "blocked") continue;
 
         let score = fit.severity === "perfect" ? 50 : fit.severity === "tight" ? 34 : 18;

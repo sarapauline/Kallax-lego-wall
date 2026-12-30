@@ -76,7 +76,6 @@ export function CustomSetModal({ initialMode, onClose, onAddSets }: CustomSetMod
       preferTop: preferTop || w > 33.5 || h > 33.5,
       canTurnSideways: true,
       notes: "Custom set added to your collection.",
-      isCustom: true,
     };
 
     onAddSets([newSet]);

@@ -29,7 +29,7 @@ import {
 } from "../data/kallax.ts";
 import { LEGO_THEMES, getAllSets } from "../data/legoCatalog.ts";
 import { WALL_PAINT_LIST } from "../data/presets.ts";
-import { evaluatePlacedSet } from "../engine/fit.ts";
+import { FIT_BADGE_COLORS, evaluatePlacedSet } from "../engine/fit.ts";
 import { formatDims, formatLength } from "../engine/units.ts";
 import type {
   KallaxFinishId,
@@ -234,16 +234,7 @@ export function LeftSidebar({
                           {set.name}
                         </Text>
                         {fit ? (
-                          <Badge
-                            size="xs"
-                            color={
-                              fit.severity === "perfect"
-                                ? "green"
-                                : fit.severity === "too-large" || fit.severity === "blocked"
-                                  ? "red"
-                                  : "yellow"
-                            }
-                          >
+                          <Badge size="xs" color={FIT_BADGE_COLORS[fit.severity]}>
                             {fit.severity === "perfect" ? "Placed" : fit.label}
                           </Badge>
                         ) : set.preferTop ? (

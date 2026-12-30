@@ -1,493 +1,238 @@
 import type {
-  CubbyState,
+  CubbyInsertType,
+  KallaxFinishId,
+  KallaxModelId,
   KallaxUnitInstance,
+  MountMode,
+  PlacedSet,
   PresetLayout,
+  WallConfig,
   WallPaintId,
   WallPaintSpec,
 } from "../types/planner.ts";
+import { CUBBY_INSERTS } from "./kallax.ts";
 
-export const WALL_PAINTS: Record<WallPaintId, WallPaintSpec> = {
-  plaster: {
-    id: "plaster",
-    name: "Warm Plaster",
-    surface: "#f3eee6",
-    surfaceNight: "#1f1d1b",
-    baseboard: "#e2dcd2",
-    floor: "#d8c8b4",
-    gridLine: "rgba(92, 78, 62, 0.08)",
-    textMuted: "#74685a",
-  },
-  gallery: {
-    id: "gallery",
-    name: "Gallery White",
-    surface: "#f7f7f5",
-    surfaceNight: "#1b1d20",
-    baseboard: "#e5e5e1",
-    floor: "#dcd0be",
-    gridLine: "rgba(60, 65, 70, 0.07)",
-    textMuted: "#686c70",
-  },
-  sage: {
-    id: "sage",
-    name: "Muted Sage",
-    surface: "#dfe6de",
-    surfaceNight: "#1b231e",
-    baseboard: "#cdd4cb",
-    floor: "#d2c2ad",
-    gridLine: "rgba(50, 68, 52, 0.09)",
-    textMuted: "#5a685b",
-  },
-  sand: {
-    id: "sand",
-    name: "Soft Sand",
-    surface: "#ebe1d0",
-    surfaceNight: "#231f19",
-    baseboard: "#dcd0bc",
-    floor: "#cbb598",
-    gridLine: "rgba(98, 78, 54, 0.09)",
-    textMuted: "#73634f",
-  },
-  terracotta: {
-    id: "terracotta",
-    name: "Terracotta Mist",
-    surface: "#ead8ce",
-    surfaceNight: "#251c19",
-    baseboard: "#dcc8bc",
-    floor: "#c9b39d",
-    gridLine: "rgba(108, 66, 48, 0.09)",
-    textMuted: "#7b5e50",
-  },
-  slate: {
-    id: "slate",
-    name: "Soft Slate",
-    surface: "#d9e0e5",
-    surfaceNight: "#171c22",
-    baseboard: "#c7d0d6",
-    floor: "#cabca9",
-    gridLine: "rgba(44, 60, 74, 0.09)",
-    textMuted: "#53606c",
-  },
-};
+/**
+ * Wall paints as tuple rows: [id, name, surface, surfaceNight,
+ * baseboard, floor, textMuted]. The fromEntries cast gives up the
+ * compile-time every-id-present guarantee (row ids are still checked
+ * against the WallPaintId union).
+ */
+type PaintRow = [
+  id: WallPaintId,
+  name: string,
+  surface: string,
+  surfaceNight: string,
+  baseboard: string,
+  floor: string,
+  textMuted: string,
+];
+
+// oxfmt-ignore
+const PAINT_ROWS: PaintRow[] = [
+  ["plaster", "Warm Plaster", "#f3eee6", "#1f1d1b", "#e2dcd2", "#d8c8b4", "#74685a"],
+  ["gallery", "Gallery White", "#f7f7f5", "#1b1d20", "#e5e5e1", "#dcd0be", "#686c70"],
+  ["sage", "Muted Sage", "#dfe6de", "#1b231e", "#cdd4cb", "#d2c2ad", "#5a685b"],
+  ["sand", "Soft Sand", "#ebe1d0", "#231f19", "#dcd0bc", "#cbb598", "#73634f"],
+  ["terracotta", "Terracotta Mist", "#ead8ce", "#251c19", "#dcc8bc", "#c9b39d", "#7b5e50"],
+  ["slate", "Soft Slate", "#d9e0e5", "#171c22", "#c7d0d6", "#cabca9", "#53606c"],
+];
+
+export const WALL_PAINTS = Object.fromEntries(
+  PAINT_ROWS.map(([id, name, surface, surfaceNight, baseboard, floor, textMuted]) => [
+    id,
+    { id, name, surface, surfaceNight, baseboard, floor, textMuted } satisfies WallPaintSpec,
+  ]),
+) as Record<WallPaintId, WallPaintSpec>;
 
 export const WALL_PAINT_LIST: WallPaintSpec[] = Object.values(WALL_PAINTS);
 
-function cubbiesMap(entries: Array<[string, CubbyState]>): Record<string, CubbyState> {
-  return Object.fromEntries(entries);
+/**
+ * Preset units encode their cubby grid as one string per row, top row
+ * first, one character per cubby: o=open, g=glass door, s=glass shelf,
+ * r=riser, d=drawers, c=cabinet door. LED state is not encoded: in
+ * every preset cubby the LED is on exactly when the insert allows
+ * display, so it derives from the insert.
+ */
+const INSERT_BY_CHAR: Record<string, CubbyInsertType> = {
+  o: "open",
+  g: "glass-door",
+  s: "glass-shelf",
+  r: "riser",
+  d: "drawers",
+  c: "cabinet-door",
+};
+
+function unit(
+  id: string,
+  modelId: KallaxModelId,
+  finishId: KallaxFinishId,
+  rotated: boolean,
+  mountMode: MountMode,
+  xCm: number,
+  yCm: number,
+  grid: string[],
+): KallaxUnitInstance {
+  const cubbies: KallaxUnitInstance["cubbies"] = {};
+  grid.forEach((row, r) => {
+    [...row].forEach((ch, c) => {
+      const insert = INSERT_BY_CHAR[ch];
+      cubbies[`${r}-${c}`] = { insert, ledOn: CUBBY_INSERTS[insert].allowsDisplay };
+    });
+  });
+  return { id, modelId, finishId, rotated, mountMode, xCm, yCm, cubbies };
 }
 
-const balancedLeftUnit: KallaxUnitInstance = {
-  id: "u-left",
-  modelId: "2x4",
-  finishId: "oak",
-  rotated: false,
-  mountMode: "underframe",
-  xCm: 54.4,
-  yCm: 29,
-  cubbies: cubbiesMap([
-    ["0-0", { insert: "glass-door", ledOn: true }],
-    ["0-1", { insert: "open", ledOn: true }],
-    ["1-0", { insert: "glass-shelf", ledOn: true }],
-    ["1-1", { insert: "open", ledOn: true }],
-    ["2-0", { insert: "open", ledOn: true }],
-    ["2-1", { insert: "glass-door", ledOn: true }],
-    ["3-0", { insert: "drawers", ledOn: false }],
-    ["3-1", { insert: "cabinet-door", ledOn: false }],
-  ]),
-};
+function cubby(
+  setId: string,
+  unitId: string,
+  row: number,
+  col: number,
+  tier: "full" | "bottom" | "top" = "full",
+): PlacedSet {
+  return { setId, target: { kind: "cubby", unitId, row, col, tier } };
+}
 
-const balancedCenterCredenza: KallaxUnitInstance = {
-  id: "u-center",
-  modelId: "2x4",
-  finishId: "oak",
-  rotated: true,
-  mountMode: "underframe",
-  xCm: 133.2,
-  yCm: 29,
-  cubbies: cubbiesMap([
-    ["0-0", { insert: "open", ledOn: true }],
-    ["0-1", { insert: "open", ledOn: true }],
-    ["0-2", { insert: "glass-shelf", ledOn: true }],
-    ["0-3", { insert: "open", ledOn: true }],
-    ["1-0", { insert: "cabinet-door", ledOn: false }],
-    ["1-1", { insert: "drawers", ledOn: false }],
-    ["1-2", { insert: "drawers", ledOn: false }],
-    ["1-3", { insert: "cabinet-door", ledOn: false }],
-  ]),
-};
+function top(setId: string, unitId: string, offsetXCm: number): PlacedSet {
+  return { setId, target: { kind: "top", unitId, offsetXCm } };
+}
 
-const balancedRightUnit: KallaxUnitInstance = {
-  id: "u-right",
-  modelId: "2x4",
-  finishId: "oak",
-  rotated: false,
-  mountMode: "underframe",
-  xCm: 281.8,
-  yCm: 29,
-  cubbies: cubbiesMap([
-    ["0-0", { insert: "open", ledOn: true }],
-    ["0-1", { insert: "glass-door", ledOn: true }],
-    ["1-0", { insert: "open", ledOn: true }],
-    ["1-1", { insert: "riser", ledOn: true }],
-    ["2-0", { insert: "glass-door", ledOn: true }],
-    ["2-1", { insert: "open", ledOn: true }],
-    ["3-0", { insert: "cabinet-door", ledOn: false }],
-    ["3-1", { insert: "drawers", ledOn: false }],
-  ]),
-};
+/**
+ * Preset builder: state name and activePresetId derive from the preset
+ * id/name, preferredFinish from the units' finish, and the wall view
+ * flags take their defaults (dimensions shown, guides/night off).
+ */
+function preset(input: {
+  id: string;
+  name: string;
+  wall: Pick<WallConfig, "widthCm" | "heightCm" | "baseboardHeightCm" | "paintId" | "ledWarmth">;
+  units: KallaxUnitInstance[];
+  placedSets: PlacedSet[];
+}): PresetLayout {
+  return {
+    id: input.id,
+    name: input.name,
+    state: {
+      name: input.name,
+      wall: {
+        ...input.wall,
+        showDimensions: true,
+        showCenterGuide: false,
+        nightPreview: false,
+      },
+      units: input.units,
+      placedSets: input.placedSets,
+      customSets: [],
+      preferredFinish: input.units[0].finishId,
+      activePresetId: input.id,
+    },
+  };
+}
 
 export const PRESET_LAYOUTS: PresetLayout[] = [
-  {
+  preset({
     id: "balanced-gallery",
     name: "Balanced Gallery Wall",
-    subtitle: "Symmetrical 2×4 towers + low credenza bridge",
-    description:
-      "Two upright 2×4 Kallax towers frame a horizontal 2×4 credenza—giving Titanic a dramatic stage, framing Starry Night above the bridge, and hiding manuals below.",
-    state: {
-      name: "Balanced Gallery Wall",
-      preferredFinish: "oak",
-      activePresetId: "balanced-gallery",
-      wall: {
-        widthCm: 413,
-        heightCm: 255,
-        baseboardHeightCm: 11,
-        paintId: "plaster",
-        ledWarmth: "warm",
-        showDimensions: true,
-        showCenterGuide: false,
-        nightPreview: false,
-      },
-      units: [balancedLeftUnit, balancedCenterCredenza, balancedRightUnit],
-      customSets: [],
-      placedSets: [
-        // Top skyline
-        { setId: "lighthouse-21335", target: { kind: "top", unitId: "u-left", offsetXCm: 26 } },
-        { setId: "titanic-10294", target: { kind: "top", unitId: "u-center", offsetXCm: 5.8 } },
-        { setId: "great-wave-31208", target: { kind: "top", unitId: "u-right", offsetXCm: 12.4 } },
-
-        // Left tower
-        {
-          setId: "vader-helmet-75304",
-          target: { kind: "cubby", unitId: "u-left", row: 0, col: 0, tier: "full" },
-        },
-        {
-          setId: "orchid-10311",
-          target: { kind: "cubby", unitId: "u-left", row: 0, col: 1, tier: "full" },
-        },
-        {
-          setId: "trench-run-75329",
-          target: { kind: "cubby", unitId: "u-left", row: 1, col: 0, tier: "top" },
-        },
-        {
-          setId: "brickheadz-duo",
-          target: { kind: "cubby", unitId: "u-left", row: 1, col: 0, tier: "bottom" },
-        },
-        {
-          setId: "boutique-hotel-10297",
-          target: { kind: "cubby", unitId: "u-left", row: 1, col: 1, tier: "full" },
-        },
-        {
-          setId: "r2d2-75379",
-          target: { kind: "cubby", unitId: "u-left", row: 2, col: 0, tier: "full" },
-        },
-        {
-          setId: "mando-helmet-75328",
-          target: { kind: "cubby", unitId: "u-left", row: 2, col: 1, tier: "full" },
-        },
-
-        // Center credenza top row
-        {
-          setId: "aframe-cabin-21338",
-          target: { kind: "cubby", unitId: "u-center", row: 0, col: 0, tier: "full" },
-        },
-        {
-          setId: "bonsai-10281",
-          target: { kind: "cubby", unitId: "u-center", row: 0, col: 1, tier: "full" },
-        },
-        {
-          setId: "succulents-10309",
-          target: { kind: "cubby", unitId: "u-center", row: 0, col: 2, tier: "bottom" },
-        },
-        {
-          setId: "typewriter-21327",
-          target: { kind: "cubby", unitId: "u-center", row: 0, col: 2, tier: "top" },
-        },
-        {
-          setId: "jazz-club-10312",
-          target: { kind: "cubby", unitId: "u-center", row: 0, col: 3, tier: "full" },
-        },
-
-        // Right tower
-        {
-          setId: "roses-10328",
-          target: { kind: "cubby", unitId: "u-right", row: 0, col: 0, tier: "full" },
-        },
-        {
-          setId: "sorting-hat-76429",
-          target: { kind: "cubby", unitId: "u-right", row: 0, col: 1, tier: "full" },
-        },
-        {
-          setId: "taj-mahal-21056",
-          target: { kind: "cubby", unitId: "u-right", row: 1, col: 0, tier: "full" },
-        },
-        {
-          setId: "minifig-frame-24",
-          target: { kind: "cubby", unitId: "u-right", row: 1, col: 1, tier: "full" },
-        },
-        {
-          setId: "retro-radio-10334",
-          target: { kind: "cubby", unitId: "u-right", row: 2, col: 0, tier: "full" },
-        },
-      ],
+    wall: {
+      widthCm: 413,
+      heightCm: 255,
+      baseboardHeightCm: 11,
+      paintId: "plaster",
+      ledWarmth: "warm",
     },
-  },
-  {
+    units: [
+      unit("u-left", "2x4", "oak", false, "underframe", 54.4, 29, ["go", "so", "og", "dc"]),
+      unit("u-center", "2x4", "oak", true, "underframe", 133.2, 29, ["ooso", "cddc"]),
+      unit("u-right", "2x4", "oak", false, "underframe", 281.8, 29, ["og", "or", "go", "cd"]),
+    ],
+    placedSets: [
+      // Top skyline
+      top("lighthouse-21335", "u-left", 26),
+      top("titanic-10294", "u-center", 5.8),
+      top("great-wave-31208", "u-right", 12.4),
+      // Left tower
+      cubby("vader-helmet-75304", "u-left", 0, 0),
+      cubby("orchid-10311", "u-left", 0, 1),
+      cubby("trench-run-75329", "u-left", 1, 0, "top"),
+      cubby("brickheadz-duo", "u-left", 1, 0, "bottom"),
+      cubby("boutique-hotel-10297", "u-left", 1, 1),
+      cubby("r2d2-75379", "u-left", 2, 0),
+      cubby("mando-helmet-75328", "u-left", 2, 1),
+      // Center credenza top row
+      cubby("aframe-cabin-21338", "u-center", 0, 0),
+      cubby("bonsai-10281", "u-center", 0, 1),
+      cubby("succulents-10309", "u-center", 0, 2, "bottom"),
+      cubby("typewriter-21327", "u-center", 0, 2, "top"),
+      cubby("jazz-club-10312", "u-center", 0, 3),
+      // Right tower
+      cubby("roses-10328", "u-right", 0, 0),
+      cubby("sorting-hat-76429", "u-right", 0, 1),
+      cubby("taj-mahal-21056", "u-right", 1, 0),
+      cubby("minifig-frame-24", "u-right", 1, 1),
+      cubby("retro-radio-10334", "u-right", 2, 0),
+    ],
+  }),
+  preset({
     id: "collector-statement",
     name: "Collector's Statement Wall",
-    subtitle: "4×4 gallery centerpiece with flanking 1×4 towers",
-    description:
-      "Clean architectural museum symmetry in matte white with glass doors, warm LED accents, and bold top-shelf icons like Saturn V and Concorde.",
-    state: {
-      name: "Collector's Statement Wall",
-      preferredFinish: "white",
-      activePresetId: "collector-statement",
-      wall: {
-        widthCm: 360,
-        heightCm: 255,
-        baseboardHeightCm: 11,
-        paintId: "sage",
-        ledWarmth: "warm",
-        showDimensions: true,
-        showCenterGuide: false,
-        nightPreview: false,
-      },
-      customSets: [],
-      units: [
-        {
-          id: "c-left",
-          modelId: "1x4",
-          finishId: "white",
-          rotated: false,
-          mountMode: "floor",
-          xCm: 58,
-          yCm: 11,
-          cubbies: cubbiesMap([
-            ["0-0", { insert: "glass-door", ledOn: true }],
-            ["1-0", { insert: "open", ledOn: true }],
-            ["2-0", { insert: "glass-shelf", ledOn: true }],
-            ["3-0", { insert: "drawers", ledOn: false }],
-          ]),
-        },
-        {
-          id: "c-mid",
-          modelId: "4x4",
-          finishId: "white",
-          rotated: false,
-          mountMode: "floor",
-          xCm: 106.7,
-          yCm: 11,
-          cubbies: cubbiesMap([
-            ["0-0", { insert: "open", ledOn: true }],
-            ["0-1", { insert: "glass-door", ledOn: true }],
-            ["0-2", { insert: "glass-door", ledOn: true }],
-            ["0-3", { insert: "open", ledOn: true }],
-            ["1-0", { insert: "glass-shelf", ledOn: true }],
-            ["1-1", { insert: "open", ledOn: true }],
-            ["1-2", { insert: "open", ledOn: true }],
-            ["1-3", { insert: "riser", ledOn: true }],
-            ["2-0", { insert: "open", ledOn: true }],
-            ["2-1", { insert: "open", ledOn: true }],
-            ["2-2", { insert: "glass-shelf", ledOn: true }],
-            ["2-3", { insert: "open", ledOn: true }],
-            ["3-0", { insert: "cabinet-door", ledOn: false }],
-            ["3-1", { insert: "drawers", ledOn: false }],
-            ["3-2", { insert: "drawers", ledOn: false }],
-            ["3-3", { insert: "cabinet-door", ledOn: false }],
-          ]),
-        },
-        {
-          id: "c-right",
-          modelId: "1x4",
-          finishId: "white",
-          rotated: false,
-          mountMode: "floor",
-          xCm: 260.1,
-          yCm: 11,
-          cubbies: cubbiesMap([
-            ["0-0", { insert: "glass-door", ledOn: true }],
-            ["1-0", { insert: "open", ledOn: true }],
-            ["2-0", { insert: "glass-shelf", ledOn: true }],
-            ["3-0", { insert: "drawers", ledOn: false }],
-          ]),
-        },
-      ],
-      placedSets: [
-        { setId: "saturn-v-21309", target: { kind: "top", unitId: "c-mid", offsetXCm: 23.3 } },
-        {
-          setId: "vader-helmet-75304",
-          target: { kind: "cubby", unitId: "c-left", row: 0, col: 0, tier: "full" },
-        },
-        {
-          setId: "orchid-10311",
-          target: { kind: "cubby", unitId: "c-left", row: 1, col: 0, tier: "full" },
-        },
-        {
-          setId: "speed-champions-963",
-          target: { kind: "cubby", unitId: "c-left", row: 2, col: 0, tier: "top" },
-        },
-        {
-          setId: "brickheadz-duo",
-          target: { kind: "cubby", unitId: "c-left", row: 2, col: 0, tier: "bottom" },
-        },
-        {
-          setId: "mando-helmet-75328",
-          target: { kind: "cubby", unitId: "c-right", row: 0, col: 0, tier: "full" },
-        },
-        {
-          setId: "roses-10328",
-          target: { kind: "cubby", unitId: "c-right", row: 1, col: 0, tier: "full" },
-        },
-        {
-          setId: "trench-run-75329",
-          target: { kind: "cubby", unitId: "c-right", row: 2, col: 0, tier: "bottom" },
-        },
-        {
-          setId: "boutique-hotel-10297",
-          target: { kind: "cubby", unitId: "c-mid", row: 0, col: 0, tier: "full" },
-        },
-        {
-          setId: "r2d2-75379",
-          target: { kind: "cubby", unitId: "c-mid", row: 0, col: 1, tier: "full" },
-        },
-        {
-          setId: "sorting-hat-76429",
-          target: { kind: "cubby", unitId: "c-mid", row: 0, col: 2, tier: "full" },
-        },
-        {
-          setId: "jazz-club-10312",
-          target: { kind: "cubby", unitId: "c-mid", row: 0, col: 3, tier: "full" },
-        },
-        {
-          setId: "typewriter-21327",
-          target: { kind: "cubby", unitId: "c-mid", row: 1, col: 0, tier: "bottom" },
-        },
-        {
-          setId: "aframe-cabin-21338",
-          target: { kind: "cubby", unitId: "c-mid", row: 1, col: 1, tier: "full" },
-        },
-        {
-          setId: "bonsai-10281",
-          target: { kind: "cubby", unitId: "c-mid", row: 1, col: 2, tier: "full" },
-        },
-        {
-          setId: "minifig-frame-24",
-          target: { kind: "cubby", unitId: "c-mid", row: 1, col: 3, tier: "full" },
-        },
-        {
-          setId: "taj-mahal-21056",
-          target: { kind: "cubby", unitId: "c-mid", row: 2, col: 0, tier: "full" },
-        },
-        {
-          setId: "retro-radio-10334",
-          target: { kind: "cubby", unitId: "c-mid", row: 2, col: 3, tier: "full" },
-        },
-      ],
+    wall: {
+      widthCm: 360,
+      heightCm: 255,
+      baseboardHeightCm: 11,
+      paintId: "sage",
+      ledWarmth: "warm",
     },
-  },
-  {
+    units: [
+      unit("c-left", "1x4", "white", false, "floor", 58, 11, ["g", "o", "s", "d"]),
+      unit("c-mid", "4x4", "white", false, "floor", 106.7, 11, ["oggo", "soor", "ooso", "cddc"]),
+      unit("c-right", "1x4", "white", false, "floor", 260.1, 11, ["g", "o", "s", "d"]),
+    ],
+    placedSets: [
+      top("saturn-v-21309", "c-mid", 23.3),
+      cubby("vader-helmet-75304", "c-left", 0, 0),
+      cubby("orchid-10311", "c-left", 1, 0),
+      cubby("speed-champions-963", "c-left", 2, 0, "top"),
+      cubby("brickheadz-duo", "c-left", 2, 0, "bottom"),
+      cubby("mando-helmet-75328", "c-right", 0, 0),
+      cubby("roses-10328", "c-right", 1, 0),
+      cubby("trench-run-75329", "c-right", 2, 0, "bottom"),
+      cubby("boutique-hotel-10297", "c-mid", 0, 0),
+      cubby("r2d2-75379", "c-mid", 0, 1),
+      cubby("sorting-hat-76429", "c-mid", 0, 2),
+      cubby("jazz-club-10312", "c-mid", 0, 3),
+      cubby("typewriter-21327", "c-mid", 1, 0, "bottom"),
+      cubby("aframe-cabin-21338", "c-mid", 1, 1),
+      cubby("bonsai-10281", "c-mid", 1, 2),
+      cubby("minifig-frame-24", "c-mid", 1, 3),
+      cubby("taj-mahal-21056", "c-mid", 2, 0),
+      cubby("retro-radio-10334", "c-mid", 2, 3),
+    ],
+  }),
+  preset({
     id: "cozy-nook",
     name: "Cozy Living Room Nook",
-    subtitle: "Walnut 2×3 + floating 1×3 shelf above",
-    description:
-      "A smaller apartment-friendly setup using warm walnut Kallax, floating wall-mounted display space, and generous negative space.",
-    state: {
-      name: "Cozy Living Room Nook",
-      preferredFinish: "walnut",
-      activePresetId: "cozy-nook",
-      wall: {
-        widthCm: 250,
-        heightCm: 245,
-        baseboardHeightCm: 10,
-        paintId: "sand",
-        ledWarmth: "soft-amber",
-        showDimensions: true,
-        showCenterGuide: false,
-        nightPreview: false,
-      },
-      customSets: [],
-      units: [
-        {
-          id: "n-base",
-          modelId: "2x4",
-          finishId: "walnut",
-          rotated: true,
-          mountMode: "underframe",
-          xCm: 51.7,
-          yCm: 28,
-          cubbies: cubbiesMap([
-            ["0-0", { insert: "open", ledOn: true }],
-            ["0-1", { insert: "glass-door", ledOn: true }],
-            ["0-2", { insert: "open", ledOn: true }],
-            ["0-3", { insert: "glass-door", ledOn: true }],
-            ["1-0", { insert: "drawers", ledOn: false }],
-            ["1-1", { insert: "cabinet-door", ledOn: false }],
-            ["1-2", { insert: "cabinet-door", ledOn: false }],
-            ["1-3", { insert: "drawers", ledOn: false }],
-          ]),
-        },
-        {
-          id: "n-float",
-          modelId: "1x3",
-          finishId: "walnut",
-          rotated: true,
-          mountMode: "wall-mounted",
-          xCm: 69.2,
-          yCm: 158,
-          cubbies: cubbiesMap([
-            ["0-0", { insert: "open", ledOn: true }],
-            ["0-1", { insert: "glass-shelf", ledOn: true }],
-            ["0-2", { insert: "open", ledOn: true }],
-          ]),
-        },
-      ],
-      placedSets: [
-        { setId: "concorde-10318", target: { kind: "top", unitId: "n-base", offsetXCm: 20.8 } },
-        {
-          setId: "starry-night-21333",
-          target: { kind: "top", unitId: "n-float", offsetXCm: 36.8 },
-        },
-        {
-          setId: "bonsai-10281",
-          target: { kind: "cubby", unitId: "n-base", row: 0, col: 0, tier: "full" },
-        },
-        {
-          setId: "vader-helmet-75304",
-          target: { kind: "cubby", unitId: "n-base", row: 0, col: 1, tier: "full" },
-        },
-        {
-          setId: "aframe-cabin-21338",
-          target: { kind: "cubby", unitId: "n-base", row: 0, col: 2, tier: "full" },
-        },
-        {
-          setId: "mando-helmet-75328",
-          target: { kind: "cubby", unitId: "n-base", row: 0, col: 3, tier: "full" },
-        },
-        {
-          setId: "orchid-10311",
-          target: { kind: "cubby", unitId: "n-float", row: 0, col: 0, tier: "full" },
-        },
-        {
-          setId: "brickheadz-duo",
-          target: { kind: "cubby", unitId: "n-float", row: 0, col: 1, tier: "bottom" },
-        },
-        {
-          setId: "speed-champions-963",
-          target: { kind: "cubby", unitId: "n-float", row: 0, col: 1, tier: "top" },
-        },
-        {
-          setId: "retro-radio-10334",
-          target: { kind: "cubby", unitId: "n-float", row: 0, col: 2, tier: "full" },
-        },
-      ],
+    wall: {
+      widthCm: 250,
+      heightCm: 245,
+      baseboardHeightCm: 10,
+      paintId: "sand",
+      ledWarmth: "soft-amber",
     },
-  },
+    units: [
+      unit("n-base", "2x4", "walnut", true, "underframe", 51.7, 28, ["ogog", "dccd"]),
+      unit("n-float", "1x3", "walnut", true, "wall-mounted", 69.2, 158, ["oso"]),
+    ],
+    placedSets: [
+      top("concorde-10318", "n-base", 20.8),
+      top("starry-night-21333", "n-float", 36.8),
+      cubby("bonsai-10281", "n-base", 0, 0),
+      cubby("vader-helmet-75304", "n-base", 0, 1),
+      cubby("aframe-cabin-21338", "n-base", 0, 2),
+      cubby("mando-helmet-75328", "n-base", 0, 3),
+      cubby("orchid-10311", "n-float", 0, 0),
+      cubby("brickheadz-duo", "n-float", 0, 1, "bottom"),
+      cubby("speed-champions-963", "n-float", 0, 1, "top"),
+      cubby("retro-radio-10334", "n-float", 0, 2),
+    ],
+  }),
 ];
