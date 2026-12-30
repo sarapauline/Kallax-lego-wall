@@ -1,3 +1,4 @@
+import Papa from "papaparse";
 import {
   CUBBY_INSERTS,
   KALLAX_FINISHES,
@@ -233,34 +234,16 @@ export function exportShoppingListMarkdown(state: PlannerState): string {
  * Supports headers like: Set Number,Name,Quantity,Theme,Parts,Width,Depth,Height
  */
 export function parseLegoCsv(csvText: string): LegoSet[] {
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length < 2) return [];
+  // PapaParse tokenizes (quoted newlines, "" escapes, BOM, ;/tab delimiters); array
+  // mode keeps the index-based header matching below, duplicate headers included.
+  const { data: rows } = Papa.parse<string[]>(csvText, { skipEmptyLines: "greedy" });
+  if (rows.length < 2) return [];
 
-  const splitCsvLine = (line: string): string[] => {
-    const out: string[] = [];
-    let current = "";
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        inQuotes = !inQuotes;
-      } else if (ch === "," && !inQuotes) {
-        out.push(current.trim());
-        current = "";
-      } else {
-        current += ch;
-      }
-    }
-    out.push(current.trim());
-    return out;
-  };
-
-  const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const headers = rows[0].map((h) => h.trim().toLowerCase());
+  // Candidate order is priority order: "name" must beat the "set" in "Set Number",
+  // which the old header-first scan matched first (imported sets were named by number).
   const findCol = (candidates: string[]) =>
-    headers.findIndex((h) => candidates.some((c) => h.includes(c)));
+    candidates.map((c) => headers.findIndex((h) => h.includes(c))).find((i) => i >= 0) ?? -1;
 
   const numIdx = findCol(["set num", "set_num", "set number", "number", "id"]);
   const nameIdx = findCol(["name", "title", "set"]);
@@ -270,9 +253,9 @@ export function parseLegoCsv(csvText: string): LegoSet[] {
   const hIdx = findCol(["height", "h_cm"]);
 
   const results: LegoSet[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = splitCsvLine(lines[i]);
-    const rawNum = numIdx >= 0 ? cols[numIdx] : `CSV-${i}`;
+  for (let i = 1; i < rows.length; i++) {
+    const cols = rows[i].map((c) => c.trim());
+    const rawNum = (numIdx >= 0 ? cols[numIdx] : undefined) || `CSV-${i}`;
     const rawName = nameIdx >= 0 ? cols[nameIdx] : rawNum;
     if (!rawName) continue;
 

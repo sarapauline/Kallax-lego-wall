@@ -237,4 +237,17 @@ describe("Presets, scoring, auto-layout, and CSV", () => {
     expect(parsed[0].dims.width).toBe(44);
     expect(parsed[0].preferTop).toBe(true);
   });
+
+  it("parses quoted newlines, escaped quotes, BOM, and semicolon CSVs", () => {
+    const quoted = parseLegoCsv(
+      'Set Number,Name,Parts\n10305,"Lion\nKnights ""Castle""",4514\n10306,Other Set,100',
+    );
+    expect(quoted.map((s) => [s.setNumber, s.name, s.pieces])).toEqual([
+      ["10305", 'Lion\nKnights "Castle"', 4514],
+      ["10306", "Other Set", 100],
+    ]);
+    expect(parseLegoCsv("\uFEFFSet Number;Name;Parts\n10305;Castle;4514")[0].name).toBe("Castle");
+    // Duplicate headers: first match wins, as before PapaParse (array mode).
+    expect(parseLegoCsv("Set Number,Name,Name,Parts\n1,First,Second,100")[0].name).toBe("First");
+  });
 });

@@ -1,4 +1,5 @@
 import { ActionIcon, Badge, Button, Group, Paper, Text, Tooltip } from "@mantine/core";
+import { useElementSize } from "@mantine/hooks";
 import {
   ArrowUpToLine,
   Check,
@@ -133,10 +134,16 @@ export function WallCanvas({
   onRemovePlacedSet,
   onOpenInspector,
 }: WallCanvasProps) {
-  const viewportRef = useRef<HTMLDivElement | null>(null);
+  // content-box excludes the viewport padding (68px across, 82px down), so the
+  // -8/-4 in the auto-fit scale keep the old clientWidth-76/clientHeight-86 fit.
+  const {
+    ref: viewportRef,
+    width: viewportWidth,
+    height: viewportHeight,
+  } = useElementSize<HTMLDivElement>({ box: "content-box" });
   const svgRef = useRef<SVGSVGElement | null>(null);
   const justDraggedRef = useRef(false);
-  const [pxPerCm, setPxPerCm] = useState(2.2);
+  const [manualPxPerCm, setManualPxPerCm] = useState(2.2);
   const [autoFit, setAutoFit] = useState(true);
   const [unitDrag, setUnitDrag] = useState<ActiveUnitDrag | null>(null);
   const [hoverTarget, setHoverTarget] = useState<HoverTarget | null>(null);
@@ -149,21 +156,18 @@ export function WallCanvas({
   const night = state.wall.nightPreview;
   const ledTone = LED_COLORS[state.wall.ledWarmth];
 
-  // Auto-scale wall cleanly into the viewport
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el || !autoFit) return;
-    const recalc = () => {
-      const availW = Math.max(320, el.clientWidth - 76);
-      const availH = Math.max(240, el.clientHeight - 86);
-      const fitScale = Math.min(availW / state.wall.widthCm, availH / state.wall.heightCm);
-      setPxPerCm(Math.max(1.1, Math.min(3.4, fitScale)));
-    };
-    recalc();
-    const ro = new ResizeObserver(recalc);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [autoFit, state.wall.widthCm, state.wall.heightCm]);
+  // Auto-scale wall into the viewport; zoom buttons switch to manual scale.
+  const fitScale = Math.max(
+    1.1,
+    Math.min(
+      3.4,
+      Math.min(
+        Math.max(320, viewportWidth - 8) / state.wall.widthCm,
+        Math.max(240, viewportHeight - 4) / state.wall.heightCm,
+      ),
+    ),
+  );
+  const pxPerCm = autoFit && viewportWidth > 0 ? fitScale : manualPxPerCm;
 
   const svgWidth = Math.round(state.wall.widthCm * pxPerCm);
   const svgHeight = Math.round(state.wall.heightCm * pxPerCm);
@@ -1583,7 +1587,7 @@ export function WallCanvas({
             type="button"
             onClick={() => {
               setAutoFit(false);
-              setPxPerCm((p) => Math.max(0.8, Number((p - 0.25).toFixed(2))));
+              setManualPxPerCm(Math.max(0.8, Number((pxPerCm - 0.25).toFixed(2))));
             }}
             aria-label="Zoom out"
             title="Zoom out"
@@ -1597,7 +1601,7 @@ export function WallCanvas({
             type="button"
             onClick={() => {
               setAutoFit(false);
-              setPxPerCm((p) => Math.min(4.0, Number((p + 0.25).toFixed(2))));
+              setManualPxPerCm(Math.min(4.0, Number((pxPerCm + 0.25).toFixed(2))));
             }}
             aria-label="Zoom in"
             title="Zoom in"
