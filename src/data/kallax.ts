@@ -22,128 +22,62 @@ export const KALLAX_CONSTANTS = {
   BREATHING_MARGIN_CM: 2.0,
 } as const;
 
-export const KALLAX_MODELS: Record<KallaxModelId, KallaxModelSpec> = {
-  "1x3": {
-    id: "1x3",
-    name: "KALLAX 1×3",
-    articleHint: "42 × 112 cm",
-    cols: 1,
-    rows: 3,
-    canRotate: true,
-    canUseUnderframe: false,
-    canWallMount: true,
-    priceEstimateUsd: 49.99,
-    weightKg: 14,
-    maxLoadPerCubbyKg: 13,
-    maxTopLoadKg: 25,
-    recommendedNotes: "Great as a slim flanking column or floating wall shelf.",
-  },
-  "1x4": {
-    id: "1x4",
-    name: "KALLAX 1×4",
-    articleHint: "42 × 147 cm",
-    cols: 1,
-    rows: 4,
-    canRotate: true,
-    canUseUnderframe: true,
-    canWallMount: true,
-    priceEstimateUsd: 59.99,
-    weightKg: 18,
-    maxLoadPerCubbyKg: 13,
-    maxTopLoadKg: 25,
-    recommendedNotes: "Horizontal credenza base for long sets like Titanic or Concorde.",
-  },
-  "2x2": {
-    id: "2x2",
-    name: "KALLAX 2×2",
-    articleHint: "77 × 77 cm",
-    cols: 2,
-    rows: 2,
-    canRotate: false,
-    canUseUnderframe: true,
-    canWallMount: true,
-    priceEstimateUsd: 49.99,
-    weightKg: 16,
-    maxLoadPerCubbyKg: 13,
-    maxTopLoadKg: 25,
-    recommendedNotes: "Compact anchor unit; easy to pair with 2×4s or wall-mount.",
-  },
-  "2x3": {
-    id: "2x3",
-    name: "KALLAX 2×3",
-    articleHint: "77 × 112 cm",
-    cols: 2,
-    rows: 3,
-    canRotate: true,
-    canUseUnderframe: true,
-    canWallMount: true,
-    priceEstimateUsd: 69.99,
-    weightKg: 22,
-    maxLoadPerCubbyKg: 13,
-    maxTopLoadKg: 25,
-    recommendedNotes: "Ideal waist-high display counter for tall UCS sets on top.",
-  },
-  "2x4": {
-    id: "2x4",
-    name: "KALLAX 2×4",
-    articleHint: "77 × 147 cm",
-    cols: 2,
-    rows: 4,
-    canRotate: true,
-    canUseUnderframe: true,
-    canWallMount: false,
-    priceEstimateUsd: 79.99,
-    weightKg: 30,
-    maxLoadPerCubbyKg: 13,
-    maxTopLoadKg: 25,
-    recommendedNotes: "The gold-standard Lego display unit—versatile vertical or horizontal.",
-  },
-  "3x4": {
-    id: "3x4",
-    name: "KALLAX 3×4",
-    articleHint: "112 × 147 cm",
-    cols: 3,
-    rows: 4,
-    canRotate: true,
-    canUseUnderframe: true,
-    canWallMount: false,
-    priceEstimateUsd: 119.99,
-    weightKg: 38,
-    maxLoadPerCubbyKg: 13,
-    maxTopLoadKg: 25,
-    recommendedNotes: "Generous mid-scale centerpiece with balanced odd-column symmetry.",
-  },
-  "4x4": {
-    id: "4x4",
-    name: "KALLAX 4×4",
-    articleHint: "147 × 147 cm",
-    cols: 4,
-    rows: 4,
-    canRotate: false,
-    canUseUnderframe: true,
-    canWallMount: false,
-    priceEstimateUsd: 159.99,
-    weightKg: 48,
-    maxLoadPerCubbyKg: 13,
-    maxTopLoadKg: 25,
-    recommendedNotes: "Statement gallery block; anchor top rail into two wall studs.",
-  },
-  "5x5": {
-    id: "5x5",
-    name: "KALLAX 5×5",
-    articleHint: "182 × 182 cm",
-    cols: 5,
-    rows: 5,
-    canRotate: false,
-    canUseUnderframe: false,
-    canWallMount: false,
-    priceEstimateUsd: 249.99,
-    weightKg: 66,
-    maxLoadPerCubbyKg: 13,
-    maxTopLoadKg: 25,
-    recommendedNotes: "Massive 25-cubby collector wall; check ceiling clearance for top sets.",
-  },
-};
+/**
+ * Spec tables: one tuple row per entry, converted to Records below.
+ * Only fields that vary are authored; the rest derive:
+ * - models: grid size parses from the id ("2x4" = 2 cols x 4 rows
+ *   upright); name, article hint (via computeSpanCm) and canRotate
+ *   derive from it; load limits are the constant 13 kg/cubby, 25 kg
+ *   top. Flags: "underframe" = canUseUnderframe, "wall" =
+ *   canWallMount. canWallMount stays authored per model - more than
+ *   one rule fits eight models, so no inferred rule is encoded.
+ * - finishes: shortName is the capitalized id unless the row gives
+ *   one (Black, Sage).
+ * - inserts: behavior booleans are exact functions of the id (storage
+ *   inserts don't display; only the glass shelf splits; glass door
+ *   and the storage inserts keep dust out).
+ * Flag strings are deliberately untyped - a typo'd flag is silently
+ * ignored. The fromEntries casts also give up the compile-time
+ * guarantee that every id is present (row ids are still checked
+ * against the id unions); a missing row would surface as an undefined
+ * spec at runtime instead of a type error. Tables sit under
+ * oxfmt-ignore so each row stays on one line.
+ */
+type ModelRow = [id: KallaxModelId, flags: string, priceEstimateUsd: number, notes: string];
+
+// oxfmt-ignore
+const MODEL_ROWS: ModelRow[] = [
+  ["1x3", "wall", 49.99, "Great as a slim flanking column or floating wall shelf."],
+  ["1x4", "underframe wall", 59.99, "Horizontal credenza base for long sets like Titanic or Concorde."],
+  ["2x2", "underframe wall", 49.99, "Compact anchor unit; easy to pair with 2×4s or wall-mount."],
+  ["2x3", "underframe wall", 69.99, "Ideal waist-high display counter for tall UCS sets on top."],
+  ["2x4", "underframe", 79.99, "The gold-standard Lego display unit—versatile vertical or horizontal."],
+  ["3x4", "underframe", 119.99, "Generous mid-scale centerpiece with balanced odd-column symmetry."],
+  ["4x4", "underframe", 159.99, "Statement gallery block; anchor top rail into two wall studs."],
+  ["5x5", "", 249.99, "Massive 25-cubby collector wall; check ceiling clearance for top sets."],
+];
+
+export const KALLAX_MODELS = Object.fromEntries(
+  MODEL_ROWS.map(([id, flags, priceEstimateUsd, recommendedNotes]) => {
+    const [cols, rows] = id.split("x").map(Number);
+    const flag = flags.split(" ");
+    const spec: KallaxModelSpec = {
+      id,
+      name: `KALLAX ${cols}×${rows}`,
+      articleHint: `${Math.round(computeSpanCm(cols))} × ${Math.round(computeSpanCm(rows))} cm`,
+      cols,
+      rows,
+      canRotate: cols !== rows,
+      canUseUnderframe: flag.includes("underframe"),
+      canWallMount: flag.includes("wall"),
+      priceEstimateUsd,
+      maxLoadPerCubbyKg: 13,
+      maxTopLoadKg: 25,
+      recommendedNotes,
+    };
+    return [id, spec];
+  }),
+) as Record<KallaxModelId, KallaxModelSpec>;
 
 export const KALLAX_MODEL_LIST: KallaxModelSpec[] = [
   KALLAX_MODELS["2x4"],
@@ -156,157 +90,84 @@ export const KALLAX_MODEL_LIST: KallaxModelSpec[] = [
   KALLAX_MODELS["5x5"],
 ];
 
-export const KALLAX_FINISHES: Record<KallaxFinishId, KallaxFinishSpec> = {
-  white: {
-    id: "white",
-    name: "Matte White",
-    shortName: "White",
-    frameColor: "#f7f5f1",
-    frameEdge: "#ded8cf",
-    innerColor: "#f0ece5",
-    backShadow: "rgba(40, 34, 28, 0.08)",
-    grainOpacity: 0.0,
-    textColor: "#2c2925",
-  },
-  oak: {
-    id: "oak",
-    name: "White Stained Oak Effect",
-    shortName: "Oak",
-    frameColor: "#cbb08c",
-    frameEdge: "#9d805c",
-    innerColor: "#bfa27c",
-    backShadow: "rgba(56, 40, 22, 0.14)",
-    grainOpacity: 0.18,
-    textColor: "#2e2419",
-  },
-  birch: {
-    id: "birch",
-    name: "Light Birch Effect",
-    shortName: "Birch",
-    frameColor: "#e1cfb4",
-    frameEdge: "#baa282",
-    innerColor: "#d6c2a5",
-    backShadow: "rgba(62, 48, 30, 0.12)",
-    grainOpacity: 0.12,
-    textColor: "#332a20",
-  },
-  walnut: {
-    id: "walnut",
-    name: "Walnut Effect",
-    shortName: "Walnut",
-    frameColor: "#6e513b",
-    frameEdge: "#4a3525",
-    innerColor: "#5e4431",
-    backShadow: "rgba(24, 16, 10, 0.24)",
-    grainOpacity: 0.22,
-    textColor: "#f5efe6",
-  },
-  "black-brown": {
-    id: "black-brown",
-    name: "Black-Brown",
-    shortName: "Black",
-    frameColor: "#312e2b",
-    frameEdge: "#1f1d1a",
-    innerColor: "#282522",
-    backShadow: "rgba(10, 9, 8, 0.35)",
-    grainOpacity: 0.08,
-    textColor: "#f3efe8",
-  },
-  "grey-green": {
-    id: "grey-green",
-    name: "Dark Grey-Green",
-    shortName: "Sage",
-    frameColor: "#56635b",
-    frameEdge: "#3e4942",
-    innerColor: "#4b5750",
-    backShadow: "rgba(20, 26, 22, 0.24)",
-    grainOpacity: 0.04,
-    textColor: "#f1f4f0",
-  },
-};
+type FinishRow = [
+  id: KallaxFinishId,
+  name: string,
+  shortName: string,
+  frameColor: string,
+  frameEdge: string,
+  innerColor: string,
+  backShadow: string,
+  grainOpacity: number,
+];
+
+// oxfmt-ignore
+const FINISH_ROWS: FinishRow[] = [
+  ["white", "Matte White", "", "#f7f5f1", "#ded8cf", "#f0ece5", "rgba(40, 34, 28, 0.08)", 0],
+  ["oak", "White Stained Oak Effect", "", "#cbb08c", "#9d805c", "#bfa27c", "rgba(56, 40, 22, 0.14)", 0.18],
+  ["birch", "Light Birch Effect", "", "#e1cfb4", "#baa282", "#d6c2a5", "rgba(62, 48, 30, 0.12)", 0.12],
+  ["walnut", "Walnut Effect", "", "#6e513b", "#4a3525", "#5e4431", "rgba(24, 16, 10, 0.24)", 0.22],
+  ["black-brown", "Black-Brown", "Black", "#312e2b", "#1f1d1a", "#282522", "rgba(10, 9, 8, 0.35)", 0.08],
+  ["grey-green", "Dark Grey-Green", "Sage", "#56635b", "#3e4942", "#4b5750", "rgba(20, 26, 22, 0.24)", 0.04],
+];
+
+export const KALLAX_FINISHES = Object.fromEntries(
+  FINISH_ROWS.map(
+    ([id, name, shortName, frameColor, frameEdge, innerColor, backShadow, grainOpacity]) => [
+      id,
+      {
+        id,
+        name,
+        shortName: shortName || id[0].toUpperCase() + id.slice(1),
+        frameColor,
+        frameEdge,
+        innerColor,
+        backShadow,
+        grainOpacity,
+      } satisfies KallaxFinishSpec,
+    ],
+  ),
+) as Record<KallaxFinishId, KallaxFinishSpec>;
 
 export const KALLAX_FINISH_LIST: KallaxFinishSpec[] = Object.values(KALLAX_FINISHES);
 
-export const CUBBY_INSERTS: Record<CubbyInsertType, CubbyInsertSpec> = {
-  open: {
-    id: "open",
-    name: "Open Cubby",
-    shortName: "Open",
-    description: "Full 33.5 × 33.5 × 39 cm clearance for larger modulars and dioramas.",
-    priceEstimateUsd: 0,
-    widthReductionCm: 0,
-    heightReductionCm: 0,
-    depthReductionCm: 0,
-    allowsDisplay: true,
-    splitsHorizontally: false,
-    dustProtected: false,
-  },
-  "glass-door": {
-    id: "glass-door",
-    name: "Glass Door Insert",
-    shortName: "Glass",
-    description: "Keeps dust off prized sets; reduces opening slightly to ~31.8 × 31.8 × 37 cm.",
-    priceEstimateUsd: 25,
-    widthReductionCm: 1.7,
-    heightReductionCm: 1.7,
-    depthReductionCm: 2.0,
-    allowsDisplay: true,
-    splitsHorizontally: false,
-    dustProtected: true,
-  },
-  "glass-shelf": {
-    id: "glass-shelf",
-    name: "Glass Shelf Divider",
-    shortName: "2-Tier",
-    description: "Splits cubby into two ~16.2 cm tiers—ideal for cars, helmets, or dioramas.",
-    priceEstimateUsd: 15,
-    widthReductionCm: 0.5,
-    heightReductionCm: 0.6,
-    depthReductionCm: 0.5,
-    allowsDisplay: true,
-    splitsHorizontally: true,
-    dustProtected: false,
-  },
-  riser: {
-    id: "riser",
-    name: "Acrylic Stepped Riser",
-    shortName: "Riser",
-    description: "Adds tiered height for minifigures, BrickHeadz, and small vignettes.",
-    priceEstimateUsd: 14,
-    widthReductionCm: 0.5,
-    heightReductionCm: 7.0,
-    depthReductionCm: 0.5,
-    allowsDisplay: true,
-    splitsHorizontally: false,
-    dustProtected: false,
-  },
-  drawers: {
-    id: "drawers",
-    name: "Insert with 2 Drawers",
-    shortName: "Drawers",
-    description: "Hides spare bricks, instruction manuals, and sorting trays cleanly.",
-    priceEstimateUsd: 25,
-    widthReductionCm: 0,
-    heightReductionCm: 0,
-    depthReductionCm: 0,
-    allowsDisplay: false,
-    splitsHorizontally: false,
-    dustProtected: true,
-  },
-  "cabinet-door": {
-    id: "cabinet-door",
-    name: "Insert with Door",
-    shortName: "Door",
-    description: "Closed cabinet front for boxes and visual breathing room.",
-    priceEstimateUsd: 20,
-    widthReductionCm: 0,
-    heightReductionCm: 0,
-    depthReductionCm: 0,
-    allowsDisplay: false,
-    splitsHorizontally: false,
-    dustProtected: true,
-  },
-};
+type InsertRow = [
+  id: CubbyInsertType,
+  name: string,
+  shortName: string,
+  priceEstimateUsd: number,
+  reductionsCm: [number, number, number],
+  description: string,
+];
+
+// oxfmt-ignore
+const INSERT_ROWS: InsertRow[] = [
+  ["open", "Open Cubby", "Open", 0, [0, 0, 0], "Full 33.5 × 33.5 × 39 cm clearance for larger modulars and dioramas."],
+  ["glass-door", "Glass Door Insert", "Glass", 25, [1.7, 1.7, 2], "Keeps dust off prized sets; reduces opening slightly to ~31.8 × 31.8 × 37 cm."],
+  ["glass-shelf", "Glass Shelf Divider", "2-Tier", 15, [0.5, 0.6, 0.5], "Splits cubby into two ~16.2 cm tiers—ideal for cars, helmets, or dioramas."],
+  ["riser", "Acrylic Stepped Riser", "Riser", 14, [0.5, 7, 0.5], "Adds tiered height for minifigures, BrickHeadz, and small vignettes."],
+  ["drawers", "Insert with 2 Drawers", "Drawers", 25, [0, 0, 0], "Hides spare bricks, instruction manuals, and sorting trays cleanly."],
+  ["cabinet-door", "Insert with Door", "Door", 20, [0, 0, 0], "Closed cabinet front for boxes and visual breathing room."],
+];
+
+export const CUBBY_INSERTS = Object.fromEntries(
+  INSERT_ROWS.map(([id, name, shortName, priceEstimateUsd, reductions, description]) => [
+    id,
+    {
+      id,
+      name,
+      shortName,
+      description,
+      priceEstimateUsd,
+      widthReductionCm: reductions[0],
+      heightReductionCm: reductions[1],
+      depthReductionCm: reductions[2],
+      allowsDisplay: id !== "drawers" && id !== "cabinet-door",
+      splitsHorizontally: id === "glass-shelf",
+      dustProtected: id === "glass-door" || id === "drawers" || id === "cabinet-door",
+    } satisfies CubbyInsertSpec,
+  ]),
+) as Record<CubbyInsertType, CubbyInsertSpec>;
 
 export const CUBBY_INSERT_LIST: CubbyInsertSpec[] = Object.values(CUBBY_INSERTS);
 
@@ -347,9 +208,6 @@ export function getUnitDimensions(
   frameHeightCm: number;
   depthCm: number;
   legHeightCm: number;
-  totalHeightCm: number;
-  cols: number;
-  rows: number;
 } {
   const { cols, rows } = getUnitGrid(unit);
   const widthCm = computeSpanCm(cols);
@@ -364,9 +222,6 @@ export function getUnitDimensions(
     frameHeightCm,
     depthCm: KALLAX_CONSTANTS.CUBBY_INNER_D,
     legHeightCm,
-    totalHeightCm: frameHeightCm + legHeightCm,
-    cols,
-    rows,
   };
 }
 
@@ -374,12 +229,6 @@ export function getUnitDimensions(
 export function getUnitTopYCm(unit: KallaxUnitInstance): number {
   const dims = getUnitDimensions(unit);
   return unit.yCm + dims.frameHeightCm;
-}
-
-/** Y coordinate from floor (cm) of the bottom of the unit (legs if underframe) */
-export function getUnitBottomYCm(unit: KallaxUnitInstance): number {
-  const dims = getUnitDimensions(unit);
-  return unit.yCm - dims.legHeightCm;
 }
 
 /** Returns cubby rect relative to the top-left corner of the unit frame (cm) */
@@ -394,8 +243,4 @@ export function getCubbyLocalRect(
     width: KALLAX_CONSTANTS.CUBBY_INNER_W,
     height: KALLAX_CONSTANTS.CUBBY_INNER_H,
   };
-}
-
-export function getUnitFinish(finishId: KallaxFinishId): KallaxFinishSpec {
-  return KALLAX_FINISHES[finishId];
 }

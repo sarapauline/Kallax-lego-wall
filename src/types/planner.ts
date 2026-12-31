@@ -70,7 +70,6 @@ export interface KallaxModelSpec {
   canUseUnderframe: boolean;
   canWallMount: boolean;
   priceEstimateUsd: number;
-  weightKg: number;
   maxLoadPerCubbyKg: number;
   maxTopLoadKg: number;
   recommendedNotes: string;
@@ -85,7 +84,6 @@ export interface KallaxFinishSpec {
   innerColor: string;
   backShadow: string;
   grainOpacity: number;
-  textColor: string;
 }
 
 export interface CubbyInsertSpec {
@@ -141,8 +139,10 @@ export interface LegoSet {
   altDims?: DimensionsCm;
   altLabel?: string;
   notes?: string;
-  isCustom?: boolean;
 }
+
+/** Which vertical slice of a cubby a set occupies; also the fit-height input. */
+export type CubbyTier = "full" | "bottom" | "top";
 
 export type PlacedTarget =
   | {
@@ -150,8 +150,7 @@ export type PlacedTarget =
       unitId: string;
       row: number;
       col: number;
-      /** Used when cubby has a glass-shelf insert */
-      tier: "full" | "bottom" | "top";
+      tier: CubbyTier;
     }
   | {
       kind: "top";
@@ -187,7 +186,6 @@ export interface WallPaintSpec {
   surfaceNight: string;
   baseboard: string;
   floor: string;
-  gridLine: string;
   textMuted: string;
 }
 
@@ -207,7 +205,6 @@ export interface FitResult {
   severity: FitSeverity;
   fits: boolean;
   effectiveDims: DimensionsCm;
-  availableDims: DimensionsCm;
   clearanceW: number;
   clearanceH: number;
   clearanceD: number;
@@ -241,14 +238,11 @@ export interface WallScoreBreakdown {
     tight: number;
     overhang: number;
     tooLarge: number;
-    unplaced: number;
   };
 }
 
 export interface PresetLayout {
   id: string;
   name: string;
-  subtitle: string;
-  description: string;
   state: PlannerState;
 }

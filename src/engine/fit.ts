@@ -10,6 +10,8 @@ import {
 } from "../data/kallax.ts";
 import type {
   CubbyInsertType,
+  CubbyTier,
+  FitSeverity,
   DimensionsCm,
   FitResult,
   KallaxUnitInstance,
@@ -17,6 +19,15 @@ import type {
   PlacedSet,
   WallConfig,
 } from "../types/planner.ts";
+
+/** Mantine badge color per fit severity, shared by catalog, inspector, shopping. */
+export const FIT_BADGE_COLORS: Record<FitSeverity, string> = {
+  perfect: "green",
+  tight: "yellow",
+  overhang: "orange",
+  blocked: "red",
+  "too-large": "red",
+};
 
 export function getEffectiveSetDims(
   set: LegoSet,
@@ -33,30 +44,74 @@ export function getEffectiveSetDims(
   return { ...base };
 }
 
+/**
+ * Available dims for a set in `tier` of a cubby with `insert`.
+ *
+ * Tier is the fit-height input, matching how rendering and occupancy
+ * already treat it: "top"/"bottom" get one half-height glass-shelf
+ * tier ((33.5 − 0.6) / 2 = 16.4 cm), "full" spans the whole cubby
+ * (33.5 cm for a glass shelf — the shelf thickness is not deducted
+ * from a set that spans both tiers; glass-door/riser height
+ * reductions still apply). Width/depth reductions are insert-only.
+ *
+ * Stale combinations (a "full" set left in a cubby that gained a
+ * glass shelf, or a "top" set in an open cubby — from an insert
+ * change before tier normalization, or an imported/saved wall)
+ * evaluate by their tier label. Omitting `tier` defaults to the
+ * tier the insert implies: a half tier for glass-shelf, else full.
+ */
 export function getCubbyAvailableDims(
   insert: CubbyInsertType,
-  tier: "full" | "bottom" | "top",
+  tier: CubbyTier = CUBBY_INSERTS[insert].splitsHorizontally ? "bottom" : "full",
 ): DimensionsCm {
   const spec = CUBBY_INSERTS[insert];
   const width = Number((KALLAX_CONSTANTS.CUBBY_INNER_W - spec.widthReductionCm).toFixed(1));
   const depth = Number((KALLAX_CONSTANTS.CUBBY_INNER_D - spec.depthReductionCm).toFixed(1));
+  const height =
+    tier === "full"
+      ? KALLAX_CONSTANTS.CUBBY_INNER_H - (spec.splitsHorizontally ? 0 : spec.heightReductionCm)
+      : (KALLAX_CONSTANTS.CUBBY_INNER_H - KALLAX_CONSTANTS.GLASS_SHELF_THICKNESS) / 2;
+  return { width, depth, height: Number(height.toFixed(1)) };
+}
 
-  if (spec.splitsHorizontally) {
-    const halfH = (KALLAX_CONSTANTS.CUBBY_INNER_H - KALLAX_CONSTANTS.GLASS_SHELF_THICKNESS) / 2;
-    return {
-      width,
-      depth,
-      height: Number(halfH.toFixed(1)),
-    };
-  }
+/**
+ * Tier a placed set should carry after its cubby's insert changes, so
+ * the UI stops creating stale tier/insert combinations. "full" →
+ * "bottom" preserves the rendered position (a full set sits on the
+ * cubby floor, like a bottom-tier set); half tiers collapse to
+ * "full" when the shelf goes away.
+ */
+export function normalizeTierForInsert(tier: CubbyTier, insert: CubbyInsertType): CubbyTier {
+  if (!CUBBY_INSERTS[insert].splitsHorizontally) return "full";
+  return tier === "full" ? "bottom" : tier;
+}
 
-  const _tier = tier;
-  void _tier;
-  return {
-    width,
-    depth,
-    height: Number((KALLAX_CONSTANTS.CUBBY_INNER_H - spec.heightReductionCm).toFixed(1)),
-  };
+type FitMaker = (
+  severity: FitResult["severity"],
+  fits: boolean,
+  label: string,
+  detail: string,
+  suggestion?: string,
+) => FitResult;
+
+/** Binds the dims/clearances shared by every outcome of one evaluation. */
+function fitMaker(
+  effectiveDims: DimensionsCm,
+  clearanceW: number,
+  clearanceH: number,
+  clearanceD: number,
+): FitMaker {
+  return (severity, fits, label, detail, suggestion) => ({
+    severity,
+    fits,
+    effectiveDims,
+    clearanceW,
+    clearanceH,
+    clearanceD,
+    label,
+    detail,
+    ...(suggestion ? { suggestion } : {}),
+  });
 }
 
 export function evaluateSetInCubby(
@@ -64,31 +119,27 @@ export function evaluateSetInCubby(
   unit: KallaxUnitInstance,
   row: number,
   col: number,
-  tier: "full" | "bottom" | "top",
-  options?: { sideways?: boolean; useAltOrientation?: boolean },
+  options?: { sideways?: boolean; useAltOrientation?: boolean; tier?: CubbyTier },
 ): FitResult {
   const cubby = getCubbyState(unit, row, col);
   const spec = CUBBY_INSERTS[cubby.insert];
+  const tier = options?.tier ?? (spec.splitsHorizontally ? "bottom" : "full");
   const effectiveDims = getEffectiveSetDims(set, options);
   const availableDims = getCubbyAvailableDims(cubby.insert, tier);
 
   const clearanceW = Number((availableDims.width - effectiveDims.width).toFixed(1));
   const clearanceH = Number((availableDims.height - effectiveDims.height).toFixed(1));
   const clearanceD = Number((availableDims.depth - effectiveDims.depth).toFixed(1));
+  const result = fitMaker(effectiveDims, clearanceW, clearanceH, clearanceD);
 
   if (!spec.allowsDisplay) {
-    return {
-      severity: "blocked",
-      fits: false,
-      effectiveDims,
-      availableDims,
-      clearanceW,
-      clearanceH,
-      clearanceD,
-      label: "Storage insert",
-      detail: `This cubby has a ${spec.name.toLowerCase()} installed.`,
-      suggestion: "Switch cubby insert to Open, Glass Door, or 2-Tier Glass Shelf.",
-    };
+    return result(
+      "blocked",
+      false,
+      "Storage insert",
+      `This cubby has a ${spec.name.toLowerCase()} installed.`,
+      "Switch cubby insert to Open, Glass Door, or 2-Tier Glass Shelf.",
+    );
   }
 
   if (clearanceW < 0 || clearanceH < 0) {
@@ -104,7 +155,7 @@ export function evaluateSetInCubby(
           : `Too tall by ${Math.abs(clearanceH).toFixed(1)} cm.`;
 
     let suggestion = "Place on top of a Kallax unit instead.";
-    if (cubby.insert === "glass-shelf") {
+    if (cubby.insert === "glass-shelf" && tier !== "full") {
       suggestion = "Remove the glass shelf divider for full 33.5 cm height, or place on top.";
     } else if (cubby.insert === "riser") {
       suggestion = "Remove the acrylic riser for full 33.5 cm height.";
@@ -117,40 +168,22 @@ export function evaluateSetInCubby(
       }
     }
 
-    return {
-      severity: "too-large",
-      fits: false,
-      effectiveDims,
-      availableDims,
-      clearanceW,
-      clearanceH,
-      clearanceD,
-      label: "Too large",
-      detail: reason,
-      suggestion,
-    };
+    return result("too-large", false, "Too large", reason, suggestion);
   }
 
   if (clearanceD < 0) {
     const overhang = Math.abs(clearanceD).toFixed(1);
-    return {
-      severity: "overhang",
-      fits: true,
-      effectiveDims,
-      availableDims,
-      clearanceW,
-      clearanceH,
-      clearanceD,
-      label: `Overhangs ${overhang} cm`,
-      detail:
-        cubby.insert === "glass-door"
-          ? `Too deep for a glass door by ${overhang} cm (door won't close).`
-          : `Fits width/height, but projects ${overhang} cm past the front edge.`,
-      suggestion:
-        cubby.insert === "glass-door"
-          ? "Remove the glass door or place this set on top of a unit."
-          : "Fine for an angled shelf display—or place on top of a unit for safety.",
-    };
+    return result(
+      "overhang",
+      true,
+      `Overhangs ${overhang} cm`,
+      cubby.insert === "glass-door"
+        ? `Too deep for a glass door by ${overhang} cm (door won't close).`
+        : `Fits width/height, but projects ${overhang} cm past the front edge.`,
+      cubby.insert === "glass-door"
+        ? "Remove the glass door or place this set on top of a unit."
+        : "Fine for an angled shelf display—or place on top of a unit for safety.",
+    );
   }
 
   const tightMargin =
@@ -159,36 +192,25 @@ export function evaluateSetInCubby(
 
   if (tightMargin) {
     const minDim = Math.min(clearanceW, clearanceH);
-    return {
-      severity: "tight",
-      fits: true,
-      effectiveDims,
-      availableDims,
-      clearanceW,
-      clearanceH,
-      clearanceD,
-      label: "Tight fit",
-      detail: `Fits inside, with only ${minDim.toFixed(1)} cm clearance on the narrowest side.`,
-      suggestion:
-        cubby.insert === "glass-door"
-          ? "Consider an Open cubby for easier dusting and breathing room."
-          : "Safe to display—slide in carefully from the front.",
-    };
+    return result(
+      "tight",
+      true,
+      "Tight fit",
+      `Fits inside, with only ${minDim.toFixed(1)} cm clearance on the narrowest side.`,
+      cubby.insert === "glass-door"
+        ? "Consider an Open cubby for easier dusting and breathing room."
+        : "Safe to display—slide in carefully from the front.",
+    );
   }
 
-  return {
-    severity: "perfect",
-    fits: true,
-    effectiveDims,
-    availableDims,
-    clearanceW,
-    clearanceH,
-    clearanceD,
-    label: "Clean fit",
-    detail: `${clearanceW.toFixed(1)} cm side · ${clearanceH.toFixed(1)} cm top · ${clearanceD.toFixed(
+  return result(
+    "perfect",
+    true,
+    "Clean fit",
+    `${clearanceW.toFixed(1)} cm side · ${clearanceH.toFixed(1)} cm top · ${clearanceD.toFixed(
       1,
     )} cm depth spare.`,
-  };
+  );
 }
 
 export function evaluateSetOnTop(
@@ -202,99 +224,68 @@ export function evaluateSetOnTop(
   const topY = getUnitTopYCm(unit);
   const effectiveDims = getEffectiveSetDims(set, options);
   const ceilingClearance = Number((wall.heightCm - topY).toFixed(1));
-  const availableDims: DimensionsCm = {
-    width: unitDims.widthCm,
-    depth: unitDims.depthCm,
-    height: Math.max(0, ceilingClearance),
-  };
 
   const overhangLeft = Math.max(0, -offsetXCm);
   const overhangRight = Math.max(0, offsetXCm + effectiveDims.width - unitDims.widthCm);
   const clearanceW = Number((unitDims.widthCm - effectiveDims.width).toFixed(1));
   const clearanceH = Number((ceilingClearance - effectiveDims.height).toFixed(1));
   const clearanceD = Number((unitDims.depthCm - effectiveDims.depth).toFixed(1));
+  const result = fitMaker(effectiveDims, clearanceW, clearanceH, clearanceD);
 
   if (clearanceH < 0) {
-    return {
-      severity: "too-large",
-      fits: false,
-      effectiveDims,
-      availableDims,
-      clearanceW,
-      clearanceH,
-      clearanceD,
-      label: "Hits ceiling",
-      detail: `Needs ${Math.abs(clearanceH).toFixed(1)} cm more ceiling height above this unit.`,
-      suggestion: set.altDims
+    return result(
+      "too-large",
+      false,
+      "Hits ceiling",
+      `Needs ${Math.abs(clearanceH).toFixed(1)} cm more ceiling height above this unit.`,
+      set.altDims
         ? "Switch to horizontal orientation in the inspector."
         : "Place on top of a lower Kallax unit (like a horizontal 2×4).",
-    };
+    );
   }
 
   if (overhangLeft > 2 || overhangRight > 2) {
     const excess = Math.max(overhangLeft, overhangRight).toFixed(1);
-    return {
-      severity: "overhang",
-      fits: true,
-      effectiveDims,
-      availableDims,
-      clearanceW,
-      clearanceH,
-      clearanceD,
-      label: `Overhangs ${excess} cm`,
-      detail:
-        clearanceW < 0
-          ? `Set is ${Math.abs(clearanceW).toFixed(1)} cm wider than this unit top.`
-          : `Slightly off the edge by ${excess} cm—slide toward center.`,
-      suggestion:
-        clearanceW < 0
-          ? "Center across two adjacent equal-height units or move to a wider Kallax."
-          : "Drag horizontally to center it on the unit top.",
-    };
+    return result(
+      "overhang",
+      true,
+      `Overhangs ${excess} cm`,
+      clearanceW < 0
+        ? `Set is ${Math.abs(clearanceW).toFixed(1)} cm wider than this unit top.`
+        : `Slightly off the edge by ${excess} cm—slide toward center.`,
+      clearanceW < 0
+        ? "Center across two adjacent equal-height units or move to a wider Kallax."
+        : "Drag horizontally to center it on the unit top.",
+    );
   }
 
   if (clearanceD < 0) {
-    return {
-      severity: "overhang",
-      fits: true,
-      effectiveDims,
-      availableDims,
-      clearanceW,
-      clearanceH,
-      clearanceD,
-      label: `Depth +${Math.abs(clearanceD).toFixed(1)} cm`,
-      detail: `Extends ${Math.abs(clearanceD).toFixed(1)} cm past the 39 cm Kallax depth.`,
-      suggestion: "Common for UCS sets—use an angled display stand or center carefully.",
-    };
+    return result(
+      "overhang",
+      true,
+      `Depth +${Math.abs(clearanceD).toFixed(1)} cm`,
+      `Extends ${Math.abs(clearanceD).toFixed(1)} cm past the 39 cm Kallax depth.`,
+      "Common for UCS sets—use an angled display stand or center carefully.",
+    );
   }
 
   if (clearanceH < 6) {
-    return {
-      severity: "tight",
-      fits: true,
-      effectiveDims,
-      availableDims,
-      clearanceW,
-      clearanceH,
-      clearanceD,
-      label: "Low ceiling",
-      detail: `${clearanceH.toFixed(1)} cm below ceiling—visual fit is a little snug.`,
-    };
+    return result(
+      "tight",
+      true,
+      "Low ceiling",
+      `${clearanceH.toFixed(1)} cm below ceiling—visual fit is a little snug.`,
+    );
   }
 
-  return {
-    severity: "perfect",
-    fits: true,
-    effectiveDims,
-    availableDims,
-    clearanceW,
-    clearanceH,
-    clearanceD,
-    label: "Hero fit",
-    detail: `Clear on top with ${clearanceH.toFixed(1)} cm ceiling room and ${clearanceD.toFixed(
+  return result(
+    "perfect",
+    true,
+    "Hero fit",
+    `Clear on top with ${clearanceH.toFixed(1)} cm ceiling room and ${clearanceD.toFixed(
       1,
     )} cm depth spare.`,
-  };
+  );
 }
 
 export function evaluatePlacedSet(
@@ -305,23 +296,19 @@ export function evaluatePlacedSet(
 ): FitResult {
   const unit = units.find((u) => u.id === placed.target.unitId);
   if (!unit) {
-    return {
-      severity: "too-large",
-      fits: false,
-      effectiveDims: set.dims,
-      availableDims: { width: 0, depth: 0, height: 0 },
-      clearanceW: 0,
-      clearanceH: 0,
-      clearanceD: 0,
-      label: "Missing unit",
-      detail: "The Kallax unit holding this set was removed.",
-    };
+    return fitMaker(set.dims, 0, 0, 0)(
+      "too-large",
+      false,
+      "Missing unit",
+      "The Kallax unit holding this set was removed.",
+    );
   }
 
   if (placed.target.kind === "cubby") {
-    return evaluateSetInCubby(set, unit, placed.target.row, placed.target.col, placed.target.tier, {
+    return evaluateSetInCubby(set, unit, placed.target.row, placed.target.col, {
       sideways: placed.sideways,
       useAltOrientation: placed.useAltOrientation,
+      tier: placed.target.tier,
     });
   }
 
@@ -336,7 +323,7 @@ export function isCubbySlotOccupied(
   unitId: string,
   row: number,
   col: number,
-  tier: "full" | "bottom" | "top",
+  tier: CubbyTier,
   excludeSetId?: string,
 ): PlacedSet | undefined {
   return placedSets.find((p) => {

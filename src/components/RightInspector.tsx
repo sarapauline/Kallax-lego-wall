@@ -42,7 +42,7 @@ import {
   getUnitGrid,
 } from "../data/kallax.ts";
 import { findSetById } from "../data/legoCatalog.ts";
-import { evaluatePlacedSet, getCubbyAvailableDims } from "../engine/fit.ts";
+import { FIT_BADGE_COLORS, evaluatePlacedSet, getCubbyAvailableDims } from "../engine/fit.ts";
 import { scoreWallLayout } from "../engine/scoring.ts";
 import { formatDims, formatLength, formatSignedMargin } from "../engine/units.ts";
 import type {
@@ -65,7 +65,6 @@ interface RightInspectorProps {
     unitId: string,
     patch: Partial<{
       finishId: KallaxFinishId;
-      rotated: boolean;
       mountMode: MountMode;
       xCm: number;
       yCm: number;
@@ -131,14 +130,6 @@ function InspectorShell({
   );
 }
 
-const FIT_COLORS: Record<string, string> = {
-  perfect: "green",
-  tight: "yellow",
-  overhang: "orange",
-  blocked: "red",
-  "too-large": "red",
-};
-
 export function RightInspector({
   state,
   measurementUnit,
@@ -188,7 +179,7 @@ export function RightInspector({
           </Paper>
 
           <Alert
-            color={FIT_COLORS[fit.severity]}
+            color={FIT_BADGE_COLORS[fit.severity]}
             variant="light"
             icon={
               fit.severity === "perfect" ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />
@@ -345,7 +336,11 @@ export function RightInspector({
     if (unit) {
       const cubby = getCubbyState(unit, selection.row, selection.col);
       const spec = CUBBY_INSERTS[cubby.insert];
-      const availFull = getCubbyAvailableDims(cubby.insert, "full");
+      // Dims for the tier this insert implies (one glass-shelf tier, else full).
+      const availDims = getCubbyAvailableDims(
+        cubby.insert,
+        spec.splitsHorizontally ? "bottom" : "full",
+      );
       const setsHere = state.placedSets.filter(
         (p) =>
           p.target.kind === "cubby" &&
@@ -362,7 +357,7 @@ export function RightInspector({
           label="Cubby Inspector"
           title={`Cubby R${selection.row + 1} · C${selection.col + 1}`}
           subtitle={`${model.name} · ${
-            spec.allowsDisplay ? formatDims(availFull, measurementUnit) : "Closed storage"
+            spec.allowsDisplay ? formatDims(availDims, measurementUnit) : "Closed storage"
           }`}
           onClose={() => onSelect({ kind: "unit", unitId: unit.id })}
           closeLabel="Back to unit inspector"
@@ -481,7 +476,7 @@ export function RightInspector({
                         {set.name}
                       </Text>
                     </Group>
-                    <Badge size="xs" color={FIT_COLORS[fit.severity]}>
+                    <Badge size="xs" color={FIT_BADGE_COLORS[fit.severity]}>
                       {fit.label}
                     </Badge>
                   </UnstyledButton>

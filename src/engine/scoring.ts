@@ -14,7 +14,6 @@ export function scoreWallLayout(state: PlannerState): WallScoreBreakdown {
     tight: 0,
     overhang: 0,
     tooLarge: 0,
-    unplaced: 0,
   };
 
   let totalDisplaySlots = 0;
